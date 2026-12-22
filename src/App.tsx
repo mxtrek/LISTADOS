@@ -205,7 +205,7 @@ export default function App() {
               alt="MAS — Max Ampuero Simpson"
               className="w-8 h-8 object-contain shrink-0"
             />
-            <div className="text-sm font-bold tracking-tight text-slate-900 whitespace-nowrap">
+            <div className="font-display text-lg font-bold tracking-wide text-slate-900 whitespace-nowrap uppercase">
               Soluciones Constructivas
             </div>
           </button>
@@ -279,7 +279,7 @@ export default function App() {
                   className="w-11 h-11 object-contain shrink-0 mt-0.5"
                 />
                 <div className="min-w-0 leading-snug">
-                  <div className="text-xs font-bold tracking-wide text-slate-900">
+                  <div className="font-display text-base font-bold tracking-wide text-slate-900">
                     MAX AMPUERO SIMPSON
                   </div>
                   <div className="text-[11px] font-semibold text-slate-700 mt-0.5">

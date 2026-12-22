@@ -26,7 +26,7 @@ export function SavedAssemblies({
     return (
       <div className="bg-white border border-slate-200 rounded-md px-6 py-16 text-center">
         <Bookmark className="w-8 h-8 text-slate-300 mx-auto mb-3" />
-        <h2 className="text-base font-semibold text-slate-900">
+        <h2 className="font-display text-xl font-bold uppercase tracking-wide text-slate-900">
           Aún no tienes detalles guardados
         </h2>
         <p className="text-xs text-slate-500 max-w-md mx-auto mt-1.5">
@@ -47,7 +47,9 @@ export function SavedAssemblies({
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-lg font-semibold text-slate-900">Detalles guardados</h1>
+        <h1 className="font-display text-2xl font-bold uppercase tracking-wide text-slate-900">
+          Detalles guardados
+        </h1>
         <p className="text-xs text-slate-500 mt-0.5">
           {items.length} {items.length === 1 ? 'ficha almacenada' : 'fichas almacenadas'} localmente en este equipo.
         </p>

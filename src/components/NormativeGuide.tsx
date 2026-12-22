@@ -6,7 +6,7 @@ export function NormativeGuide() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-lg font-semibold text-slate-900">
+        <h1 className="font-display text-2xl font-bold uppercase tracking-wide text-slate-900">
           Marco normativo y documentos fuente
         </h1>
         <p className="text-xs text-slate-500 mt-0.5">
@@ -30,7 +30,7 @@ export function NormativeGuide() {
                 ED17 · 2025
               </span>
             </div>
-            <h2 className="text-sm font-semibold text-slate-900 mt-2.5">
+            <h2 className="font-display text-lg font-bold uppercase tracking-wide text-slate-900 mt-2.5">
               Comportamiento al Fuego (LOCF)
             </h2>
             <p className="text-xs text-slate-600 mt-1 leading-relaxed">
@@ -57,7 +57,7 @@ export function NormativeGuide() {
                 ED13 · 2024
               </span>
             </div>
-            <h2 className="text-sm font-semibold text-slate-900 mt-2.5">
+            <h2 className="font-display text-lg font-bold uppercase tracking-wide text-slate-900 mt-2.5">
               Acondicionamiento Acústico (LOSCAA)
             </h2>
             <p className="text-xs text-slate-600 mt-1 leading-relaxed">
@@ -84,7 +84,7 @@ export function NormativeGuide() {
                 ED14 · 2026
               </span>
             </div>
-            <h2 className="text-sm font-semibold text-slate-900 mt-2.5">
+            <h2 className="font-display text-lg font-bold uppercase tracking-wide text-slate-900 mt-2.5">
               Acondicionamiento Térmico (LOSCAT)
             </h2>
             <p className="text-xs text-slate-600 mt-1 leading-relaxed">
@@ -103,7 +103,7 @@ export function NormativeGuide() {
         <div className="bg-white border border-slate-200 rounded-md p-4 space-y-2.5">
           <div className="flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-slate-700" />
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="font-display text-base font-bold uppercase tracking-wide text-slate-900">
               Criterio de coincidencia automática
             </h3>
           </div>
@@ -135,7 +135,7 @@ export function NormativeGuide() {
         </div>
 
         <div className="bg-white border border-slate-200 rounded-md p-4 space-y-2.5">
-          <h3 className="text-sm font-semibold text-slate-900">
+          <h3 className="font-display text-base font-bold uppercase tracking-wide text-slate-900">
             Asimilaciones y alcance para DOM
           </h3>
           <p className="text-xs text-slate-600 leading-relaxed">

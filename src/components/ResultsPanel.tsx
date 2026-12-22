@@ -215,7 +215,7 @@ export function ResultsPanel({
       {/* Compact KPI summary strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
+          <div className="flex items-center justify-between gap-2 font-display text-xs font-bold uppercase tracking-wider text-slate-500">
             <span>Mejor Fuego</span>
             <Flame className="w-3.5 h-3.5 text-amber-600" />
           </div>
@@ -235,7 +235,7 @@ export function ResultsPanel({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
+          <div className="flex items-center justify-between gap-2 font-display text-xs font-bold uppercase tracking-wider text-slate-500">
             <span>Mejor Acústica</span>
             <Volume2 className="w-3.5 h-3.5 text-blue-600" />
           </div>
@@ -255,7 +255,7 @@ export function ResultsPanel({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
+          <div className="flex items-center justify-between gap-2 font-display text-xs font-bold uppercase tracking-wider text-slate-500">
             <span>Térmica est. (NCh853)</span>
             <Thermometer className="w-3.5 h-3.5 text-emerald-600" />
           </div>
@@ -273,7 +273,9 @@ export function ResultsPanel({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
-          <div className="text-[11px] font-medium text-slate-500">Espesor total</div>
+          <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-500">
+            Espesor total
+          </div>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
               {totalMm}
@@ -345,7 +347,7 @@ export function ResultsPanel({
           </div>
         </div>
 
-        {/* Filters bar for Fuego / Acústico */}
+        {/* Filters bar */}
         {tab !== 'termico' && (
           <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-200 bg-white">
             <div className="relative flex-1 min-w-[180px]">
@@ -485,7 +487,6 @@ export function ResultsPanel({
                       </div>
                     </div>
 
-                    {/* Quick match / diff rows */}
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                       <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
                         {res.matchedTags.slice(0, 3).map((tag) => (
@@ -756,7 +757,7 @@ export function ResultsPanel({
             </div>
 
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-800 mb-2">
+              <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800 mb-2">
                 Referencia OGUC Art. 4.1.10 por zona térmica
               </h3>
               <div className="overflow-x-auto border border-slate-200 rounded">
@@ -795,7 +796,7 @@ export function ResultsPanel({
             </div>
 
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-800 mb-2">
+              <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800 mb-2">
                 Capítulos del listado oficial LOSCAT ED14-2026 (PDF)
               </h3>
               <div className="grid sm:grid-cols-2 gap-2">

@@ -52,7 +52,7 @@ export function CatalogExplorer({
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold text-slate-900">
+          <h1 className="font-display text-2xl font-bold uppercase tracking-wide text-slate-900">
             Explorador de listados oficiales MINVU
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">

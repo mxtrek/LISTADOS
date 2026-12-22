@@ -105,7 +105,7 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
       <div className="space-y-3 pt-4 border-t border-slate-200">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-800">
+            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800">
               {title}
             </h3>
             <p className="text-[11px] text-slate-500">{subtitle}</p>
@@ -203,7 +203,9 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 bg-slate-50/70">
         <div className="flex items-center gap-2">
           <Layers className="w-4 h-4 text-blue-700" />
-          <h2 className="text-sm font-semibold text-slate-900">Parámetros del detalle</h2>
+          <h2 className="font-display text-base font-bold uppercase tracking-wide text-slate-900">
+            Parámetros del detalle
+          </h2>
         </div>
         <button
           type="button"
@@ -218,7 +220,7 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
       <div className="p-4 space-y-4">
         {/* Quick presets */}
         <div>
-          <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+          <span className="block font-display text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
             Ejemplos rápidos
           </span>
           <div className="flex flex-wrap gap-1.5">
@@ -285,7 +287,7 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
         {/* Core / Structure */}
         <div className="space-y-3 pt-4 border-t border-slate-200">
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-800">
+            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800">
               Núcleo / Estructura
             </h3>
             <p className="text-[11px] text-slate-500">{coreOpt.densityLabel}</p>
@@ -397,7 +399,7 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
         {/* Insulation */}
         <div className="space-y-3 pt-4 border-t border-slate-200">
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-800">
+            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800">
               Aislación térmica / acústica
             </h3>
             <p className="text-[11px] text-slate-500">Material en cavidad y EIFS opcional</p>

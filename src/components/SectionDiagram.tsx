@@ -39,7 +39,11 @@ function boardVisualWidth(thicknessMm: number): number {
   return Math.max(11, Math.min(34, thicknessMm * 1.45));
 }
 
-function coreVisualWidth(coreType: AssemblySpec['coreType'], coreDepthMm: number, studConfig: AssemblySpec['studConfig']): number {
+function coreVisualWidth(
+  coreType: AssemblySpec['coreType'],
+  coreDepthMm: number,
+  studConfig: AssemblySpec['studConfig']
+): number {
   if (coreType === 'sin_nucleo') return 26;
   const effectiveMm =
     (coreType === 'acero' || coreType === 'madera') && studConfig === 'doble'
@@ -47,7 +51,7 @@ function coreVisualWidth(coreType: AssemblySpec['coreType'], coreDepthMm: number
       : (coreType === 'acero' || coreType === 'madera') && studConfig === 'zigzag'
       ? coreDepthMm * 1.35
       : coreDepthMm;
-  return Math.max(66, Math.min(180, effectiveMm * 1.25));
+  return Math.max(66, Math.min(210, effectiveMm * 1.25));
 }
 
 export function SectionDiagram({ spec }: SectionDiagramProps) {
@@ -117,7 +121,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
       const x = cursorX;
       cursorX += w;
 
-      const labelY = side === 'A' ? 28 + idx * 14 : 28 + idx * 14;
+      const labelY = 28 + idx * 14;
       const centerLayerX = x + w / 2;
       const anchor = side === 'A' ? 'end' : 'start';
       const leaderEndX = side === 'A' ? startX - 18 : eifsStartX + eifsPx + eifsFinishPx + 18;
@@ -133,7 +137,6 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             stroke={stroke}
             strokeWidth={1}
           />
-          {/* Subtle joint seam inside board */}
           {idx === 0 && (
             <line
               x1={x}
@@ -145,7 +148,6 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
               strokeOpacity={0.5}
             />
           )}
-          {/* Leader line */}
           <polyline
             points={`${centerLayerX},${wallTopY + 6} ${centerLayerX},${labelY - 3} ${leaderEndX},${labelY - 3}`}
             fill="none"
@@ -158,7 +160,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             y={labelY}
             textAnchor={anchor}
             fontSize={9.5}
-            fontFamily="Plus Jakarta Sans, sans-serif"
+            fontFamily="Public Sans, sans-serif"
             fill="#0f172a"
             fontWeight={500}
           >
@@ -169,23 +171,25 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
     });
   };
 
-  const renderStudC = (cx: number, y: number, w: number, h: number, flip = false) => {
+  const renderStudC = (x: number, y: number, w: number, h: number, flip = false) => {
     const t = 2.6;
-    const flange = Math.min(18, w * 0.55);
-    const lip = 5;
+    const lip = Math.min(7.5, Math.max(4, w * 0.14));
+    const webW = Math.max(w, t * 3);
     if (!flip) {
+      // C-channel in plan section opening downward (⊓): web spans full depth w between Face A and Face B
       return (
         <path
-          d={`M ${cx + flange} ${y} L ${cx} ${y} L ${cx} ${y + h} L ${cx + flange} ${y + h} L ${cx + flange} ${y + h - lip} L ${cx + flange - t} ${y + h - lip} L ${cx + flange - t} ${y + h - t} L ${cx + t} ${y + h - t} L ${cx + t} ${y + t} L ${cx + flange - t} ${y + t} L ${cx + flange - t} ${y + lip} L ${cx + flange} ${y + lip} Z`}
+          d={`M ${x} ${y + h} L ${x} ${y} L ${x + webW} ${y} L ${x + webW} ${y + h} L ${x + webW - lip} ${y + h} L ${x + webW - lip} ${y + h - t} L ${x + webW - t} ${y + h - t} L ${x + webW - t} ${y + t} L ${x + t} ${y + t} L ${x + t} ${y + h - t} L ${x + lip} ${y + h - t} L ${x + lip} ${y + h} Z`}
           fill="#64748b"
           stroke="#1e293b"
           strokeWidth={0.6}
         />
       );
     }
+    // Mirrored C-channel opening upward (⊔): web spans full depth w between Face A and Face B
     return (
       <path
-        d={`M ${cx - flange} ${y} L ${cx} ${y} L ${cx} ${y + h} L ${cx - flange} ${y + h} L ${cx - flange} ${y + h - lip} L ${cx - flange + t} ${y + h - lip} L ${cx - flange + t} ${y + h - t} L ${cx - t} ${y + h - t} L ${cx - t} ${y + t} L ${cx - flange + t} ${y + t} L ${cx - flange + t} ${y + lip} L ${cx - flange} ${y + lip} Z`}
+        d={`M ${x} ${y} L ${x} ${y + h} L ${x + webW} ${y + h} L ${x + webW} ${y} L ${x + webW - lip} ${y} L ${x + webW - lip} ${y + t} L ${x + webW - t} ${y + t} L ${x + webW - t} ${y + h - t} L ${x + t} ${y + h - t} L ${x + t} ${y + t} L ${x + lip} ${y + t} L ${x + lip} ${y} Z`}
         fill="#64748b"
         stroke="#1e293b"
         strokeWidth={0.6}
@@ -211,7 +215,6 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
       return (
         <g>
           <rect x={coreStartX} y={wallTopY} width={corePx} height={wallHeight} fill="url(#hatch-concrete)" stroke="#334155" strokeWidth={1.2} />
-          {/* Rebar mesh indicator */}
           {[coreStartX + 12, coreStartX + corePx - 12].map((rx, i) => (
             <g key={i}>
               <line x1={rx} y1={wallTopY + 4} x2={rx} y2={wallBottomY - 4} stroke="#475569" strokeWidth={1} strokeDasharray="4 3" />
@@ -277,7 +280,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           {spec.coreType === 'panel_eps' && (
             <>
               {renderStudC(coreStartX + 6, wallTopY + 52, 24, 22, false)}
-              {renderStudC(coreStartX + corePx - 6, wallTopY + 112, 24, 22, true)}
+              {renderStudC(coreStartX + corePx - 6 - 24, wallTopY + 112, 24, 22, true)}
             </>
           )}
         </g>
@@ -286,21 +289,18 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
 
     if (spec.coreType === 'sin_nucleo') {
       return (
-        <g>
-          <rect
-            x={coreStartX}
-            y={wallTopY}
-            width={corePx}
-            height={wallHeight}
-            fill="url(#hatch-silicate)"
-            stroke="#64748b"
-            strokeWidth={1}
-          />
-        </g>
+        <rect
+          x={coreStartX}
+          y={wallTopY}
+          width={corePx}
+          height={wallHeight}
+          fill="url(#hatch-silicate)"
+          stroke="#64748b"
+          strokeWidth={1}
+        />
       );
     }
 
-    // Framed walls: acero or madera
     const isDouble = spec.studConfig === 'doble';
     const isAlt = spec.studConfig === 'zigzag' || spec.studConfig === 'trebolillo';
     const gap = isDouble ? 10 : 0;
@@ -308,7 +308,6 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
 
     return (
       <g>
-        {/* Cavity background */}
         <rect
           x={coreStartX}
           y={wallTopY}
@@ -319,7 +318,6 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           strokeWidth={1}
         />
 
-        {/* Insulation infill */}
         {hasInsulation && !isDouble && (
           <rect
             x={coreStartX + 1.5}
@@ -359,20 +357,19 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           </>
         )}
 
-        {/* Framing members */}
         {spec.coreType === 'acero' ? (
           isDouble ? (
             <>
-              {renderStudC(coreStartX + frameW, wallTopY + 26, frameW, 24, true)}
-              {renderStudC(coreStartX + frameW, wallTopY + 114, frameW, 24, true)}
-              {renderStudC(coreStartX + frameW + gap, wallTopY + 26, frameW, 24, false)}
-              {renderStudC(coreStartX + frameW + gap, wallTopY + 114, frameW, 24, false)}
+              {renderStudC(coreStartX + 1, wallTopY + 26, frameW - 2, 24, false)}
+              {renderStudC(coreStartX + 1, wallTopY + 114, frameW - 2, 24, false)}
+              {renderStudC(coreStartX + frameW + gap + 1, wallTopY + 26, frameW - 2, 24, true)}
+              {renderStudC(coreStartX + frameW + gap + 1, wallTopY + 114, frameW - 2, 24, true)}
             </>
           ) : isAlt ? (
             <>
-              {renderStudC(coreStartX + 1, wallTopY + 20, corePx * 0.65, 22, false)}
-              {renderStudC(coreStartX + corePx - 1, wallTopY + 72, corePx * 0.65, 22, true)}
-              {renderStudC(coreStartX + 1, wallTopY + 124, corePx * 0.65, 22, false)}
+              {renderStudC(coreStartX + 1, wallTopY + 20, corePx * 0.62, 22, false)}
+              {renderStudC(coreStartX + corePx - corePx * 0.62 - 1, wallTopY + 72, corePx * 0.62, 22, true)}
+              {renderStudC(coreStartX + 1, wallTopY + 124, corePx * 0.62, 22, false)}
             </>
           ) : (
             <>
@@ -411,7 +408,6 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
         <line x1={x1} y1={y - 5} x2={x1} y2={y + 5} stroke={stroke} strokeWidth={0.9} />
         <line x1={x2} y1={y - 5} x2={x2} y2={y + 5} stroke={stroke} strokeWidth={0.9} />
         <line x1={x1} y1={y} x2={x2} y2={y} stroke={stroke} strokeWidth={highlight ? 1.25 : 0.9} />
-        {/* Architectural slash ticks */}
         <line x1={x1 - 3} y1={y + 3} x2={x1 + 3} y2={y - 3} stroke={stroke} strokeWidth={1.1} />
         <line x1={x2 - 3} y1={y + 3} x2={x2 + 3} y2={y - 3} stroke={stroke} strokeWidth={1.1} />
         <text
@@ -439,7 +435,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             {spec.code || 'M-00'}
           </span>
           <span className="text-slate-300">·</span>
-          <h2 className="text-sm font-semibold text-slate-900 truncate">
+          <h2 className="font-display text-base font-bold uppercase tracking-wide text-slate-900 truncate">
             Corte en planta (escantillón)
           </h2>
         </div>
@@ -544,9 +540,10 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             x={startX - 16}
             y={wallTopY + wallHeight / 2 - 4}
             textAnchor="end"
-            fontSize={9}
-            fontWeight={600}
-            fontFamily="Plus Jakarta Sans, sans-serif"
+            fontSize={10.5}
+            fontWeight={700}
+            fontFamily="Barlow Condensed, sans-serif"
+            letterSpacing="0.06em"
             fill="#475569"
           >
             CARA A
@@ -556,7 +553,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             y={wallTopY + wallHeight / 2 + 9}
             textAnchor="end"
             fontSize={8.5}
-            fontFamily="Plus Jakarta Sans, sans-serif"
+            fontFamily="Public Sans, sans-serif"
             fill="#64748b"
           >
             Interior / Expuesta
@@ -566,9 +563,10 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             x={eifsStartX + eifsPx + eifsFinishPx + 16}
             y={wallTopY + wallHeight / 2 - 4}
             textAnchor="start"
-            fontSize={9}
-            fontWeight={600}
-            fontFamily="Plus Jakarta Sans, sans-serif"
+            fontSize={10.5}
+            fontWeight={700}
+            fontFamily="Barlow Condensed, sans-serif"
+            letterSpacing="0.06em"
             fill="#475569"
           >
             CARA B
@@ -578,7 +576,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             y={wallTopY + wallHeight / 2 + 9}
             textAnchor="start"
             fontSize={8.5}
-            fontFamily="Plus Jakarta Sans, sans-serif"
+            fontFamily="Public Sans, sans-serif"
             fill="#64748b"
           >
             Exterior / No expuesta
@@ -632,7 +630,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             y={wallTopY - 8}
             textAnchor="middle"
             fontSize={9}
-            fontFamily="Plus Jakarta Sans, sans-serif"
+            fontFamily="Public Sans, sans-serif"
             fontWeight={600}
             fill="#0f172a"
           >
@@ -645,7 +643,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
               y={wallBottomY + 13}
               textAnchor="middle"
               fontSize={8.5}
-              fontFamily="Plus Jakarta Sans, sans-serif"
+              fontFamily="Public Sans, sans-serif"
               fill="#b45309"
             >
               Aisl.: {insOpt?.shortLabel} {spec.insulationThicknessMm} mm
