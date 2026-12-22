@@ -1,0 +1,6 @@
+{
+  "name": "Escantillón — Detalles Constructivos MINVU",
+  "description": "Configurador de detalles de arquitectura (núcleo, placas y aislación) con dibujo de corte en vivo y búsqueda en los listados oficiales MINVU de fuego (LOCF ED17-2025), acústico (LOSCAA ED13-2024) y referencia térmica (LOSCAT ED14-2026).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

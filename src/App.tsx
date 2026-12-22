@@ -1,0 +1,295 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Bookmark,
+  BookmarkCheck,
+  BookOpen,
+  Compass,
+  Database,
+  SlidersHorizontal,
+} from 'lucide-react';
+import type {
+  AcousticSolution,
+  AssemblySpec,
+  FireSolution,
+  SavedAssembly,
+} from './types/assembly';
+import { PRESET_ASSEMBLIES } from './data/catalogOptions';
+import { FIRE_SOLUTIONS } from './data/fireSolutions';
+import { ACOUSTIC_SOLUTIONS } from './data/acousticSolutions';
+import { matchAcousticSolutions, matchFireSolutions } from './utils/matcher';
+import { AssemblyForm } from './components/AssemblyForm';
+import { SectionDiagram } from './components/SectionDiagram';
+import { ResultsPanel } from './components/ResultsPanel';
+import { CatalogExplorer } from './components/CatalogExplorer';
+import { SavedAssemblies } from './components/SavedAssemblies';
+import { NormativeGuide } from './components/NormativeGuide';
+
+type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas';
+
+const STORAGE_KEY = 'escantillon_saved_v1';
+
+function loadInitialSaved(): SavedAssembly[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function App() {
+  const [view, setView] = useState<AppView>('configurador');
+  const [spec, setSpec] = useState<AssemblySpec>(() => ({
+    ...PRESET_ASSEMBLIES[0].spec,
+    faceABoards: PRESET_ASSEMBLIES[0].spec.faceABoards.map((b) => ({ ...b })),
+    faceBBoards: PRESET_ASSEMBLIES[0].spec.faceBBoards.map((b) => ({ ...b })),
+  }));
+  const [savedItems, setSavedItems] = useState<SavedAssembly[]>(loadInitialSaved);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(savedItems));
+    } catch {
+      // Ignore storage quota issues silently
+    }
+  }, [savedItems]);
+
+  const fireResults = useMemo(
+    () => matchFireSolutions(spec, FIRE_SOLUTIONS),
+    [spec]
+  );
+
+  const acousticResults = useMemo(
+    () => matchAcousticSolutions(spec, ACOUSTIC_SOLUTIONS),
+    [spec]
+  );
+
+  const handleSaveCurrent = () => {
+    const topFire = fireResults[0];
+    const topAcoustic = acousticResults[0];
+    const newId = `det-${Date.now()}`;
+    const entry: SavedAssembly = {
+      spec: {
+        ...spec,
+        id: newId,
+        faceABoards: spec.faceABoards.map((b) => ({ ...b })),
+        faceBBoards: spec.faceBBoards.map((b) => ({ ...b })),
+      },
+      savedAt: new Date().toISOString(),
+      topFireCode: topFire?.solution.code,
+      topFireRating: topFire?.solution.fireRating,
+      topFireScore: topFire?.score,
+      topAcousticCode: topAcoustic?.solution.code,
+      topAcousticMetric: topAcoustic
+        ? `${topAcoustic.solution.metricLabel} ${topAcoustic.solution.rw} dB`
+        : undefined,
+      topAcousticScore: topAcoustic?.score,
+    };
+
+    setSavedItems((prev) => [entry, ...prev]);
+    setJustSaved(true);
+    window.setTimeout(() => setJustSaved(false), 1800);
+  };
+
+  const handleLoadFireSolution = (sol: FireSolution) => {
+    setSpec({
+      id: `fire-${sol.id}`,
+      code: sol.code,
+      name: sol.title,
+      category: sol.category,
+      coreType: sol.coreType,
+      coreDepthMm: sol.coreDepthMm,
+      studConfig: sol.studConfig,
+      spacingCm: sol.spacingCm ?? 0,
+      faceABoards: sol.faceA.map((b) => ({ ...b })),
+      faceBBoards: sol.faceB.map((b) => ({ ...b })),
+      insulationType: sol.insulationType,
+      insulationThicknessMm: sol.insulationThicknessMm,
+      insulationDensityKgM3: sol.insulationDensityKgM3,
+      doubleInsulation: sol.doubleInsulation,
+      eifsThicknessMm: sol.eifsThicknessMm,
+    });
+    setView('configurador');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleLoadAcousticSolution = (sol: AcousticSolution) => {
+    setSpec({
+      id: `ac-${sol.id}`,
+      code: sol.code,
+      name: sol.title,
+      category: sol.category,
+      coreType: sol.coreType,
+      coreDepthMm: sol.coreDepthMm,
+      studConfig: sol.studConfig,
+      spacingCm: sol.spacingCm ?? 0,
+      faceABoards: sol.faceA.map((b) => ({ ...b })),
+      faceBBoards: sol.faceB.map((b) => ({ ...b })),
+      insulationType: sol.insulationType,
+      insulationThicknessMm: sol.insulationThicknessMm,
+      insulationDensityKgM3: sol.insulationDensityKgM3,
+      doubleInsulation: sol.doubleInsulation,
+      eifsThicknessMm: sol.eifsThicknessMm,
+    });
+    setView('configurador');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleLoadSaved = (savedSpec: AssemblySpec) => {
+    setSpec({
+      ...savedSpec,
+      faceABoards: savedSpec.faceABoards.map((b) => ({ ...b })),
+      faceBBoards: savedSpec.faceBBoards.map((b) => ({ ...b })),
+    });
+    setView('configurador');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDuplicateSaved = (savedSpec: AssemblySpec) => {
+    const copyId = `det-${Date.now()}`;
+    const original = savedItems.find((i) => i.spec.id === savedSpec.id);
+    const duplicated: SavedAssembly = {
+      ...(original ?? { spec: savedSpec, savedAt: new Date().toISOString() }),
+      spec: {
+        ...savedSpec,
+        id: copyId,
+        code: `${savedSpec.code}-B`,
+        name: `${savedSpec.name} (copia)`,
+        faceABoards: savedSpec.faceABoards.map((b) => ({ ...b })),
+        faceBBoards: savedSpec.faceBBoards.map((b) => ({ ...b })),
+      },
+      savedAt: new Date().toISOString(),
+    };
+    setSavedItems((prev) => [duplicated, ...prev]);
+  };
+
+  const handleDeleteSaved = (id: string) => {
+    setSavedItems((prev) => prev.filter((item) => item.spec.id !== id));
+  };
+
+  const navItems: { id: AppView; label: string; icon: typeof SlidersHorizontal }[] = [
+    { id: 'configurador', label: 'Configurador', icon: SlidersHorizontal },
+    { id: 'listados', label: 'Listados', icon: Database },
+    { id: 'guardados', label: `Guardados (${savedItems.length})`, icon: Bookmark },
+    { id: 'normativas', label: 'Normativas', icon: BookOpen },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#f5f6f8] text-slate-900 flex flex-col">
+      {/* 3-zone top bar */}
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 no-print">
+        <div className="max-w-[1440px] mx-auto px-4 lg:px-6 h-14 flex items-center justify-between gap-4">
+          {/* Left: Brand */}
+          <button
+            type="button"
+            onClick={() => setView('configurador')}
+            className="flex items-center gap-2 shrink-0 cursor-pointer"
+          >
+            <div className="w-7 h-7 rounded bg-slate-900 text-white flex items-center justify-center">
+              <Compass className="w-4 h-4" />
+            </div>
+            <div className="text-left leading-none">
+              <div className="text-sm font-bold tracking-tight text-slate-900">
+                Escantillón
+              </div>
+              <div className="text-[10px] font-medium text-slate-500 mt-0.5 hidden sm:block">
+                Detalles MINVU
+              </div>
+            </div>
+          </button>
+
+          {/* Center: Navigation */}
+          <nav className="flex items-center gap-1 overflow-x-auto">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = view === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setView(item.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-slate-100 text-slate-900 font-semibold'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right: Primary action */}
+          <button
+            type="button"
+            onClick={handleSaveCurrent}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              justSaved
+                ? 'bg-emerald-600 text-white'
+                : 'bg-blue-700 text-white hover:bg-blue-800'
+            }`}
+          >
+            {justSaved ? (
+              <>
+                <BookmarkCheck className="w-3.5 h-3.5" />
+                Guardado
+              </>
+            ) : (
+              <>
+                <Bookmark className="w-3.5 h-3.5" />
+                Guardar detalle
+              </>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Main content */}
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 lg:px-6 py-5">
+        {view === 'configurador' && (
+          <div className="grid grid-cols-1 lg:grid-cols-[390px_minmax(0,1fr)] gap-5 items-start">
+            <aside className="lg:sticky lg:top-[72px] no-print">
+              <AssemblyForm spec={spec} onChange={setSpec} />
+            </aside>
+            <section className="space-y-4 min-w-0">
+              <SectionDiagram spec={spec} />
+              <ResultsPanel
+                spec={spec}
+                fireResults={fireResults}
+                acousticResults={acousticResults}
+                onLoadFire={handleLoadFireSolution}
+                onLoadAcoustic={handleLoadAcousticSolution}
+              />
+            </section>
+          </div>
+        )}
+
+        {view === 'listados' && (
+          <CatalogExplorer
+            fireSolutions={FIRE_SOLUTIONS}
+            acousticSolutions={ACOUSTIC_SOLUTIONS}
+            onLoadFire={handleLoadFireSolution}
+            onLoadAcoustic={handleLoadAcousticSolution}
+          />
+        )}
+
+        {view === 'guardados' && (
+          <SavedAssemblies
+            items={savedItems}
+            onLoad={handleLoadSaved}
+            onDuplicate={handleDuplicateSaved}
+            onDelete={handleDeleteSaved}
+            onGoBuilder={() => setView('configurador')}
+          />
+        )}
+
+        {view === 'normativas' && <NormativeGuide />}
+      </main>
+    </div>
+  );
+}

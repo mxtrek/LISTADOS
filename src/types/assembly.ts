@@ -1,0 +1,195 @@
+export type CoreType =
+  | 'acero'
+  | 'madera'
+  | 'hormigon'
+  | 'albanileria'
+  | 'bloque_hormigon'
+  | 'panel_eps'
+  | 'panel_sip'
+  | 'icf'
+  | 'sin_nucleo';
+
+export type StudConfig = 'simple' | 'doble' | 'zigzag' | 'trebolillo' | 'macizo';
+
+export type WallCategory = 'divisorio' | 'interior' | 'perimetral' | 'estructural';
+
+export type BoardFamily =
+  | 'yeso_carton'
+  | 'fibrocemento'
+  | 'madera_tablero'
+  | 'cemento'
+  | 'fibrosilicato'
+  | 'terminacion'
+  | 'metal'
+  | 'pvc';
+
+export type BoardType =
+  | 'yc_st'
+  | 'yc_rh'
+  | 'yc_rf'
+  | 'yc_er'
+  | 'yc_erh'
+  | 'yc_xr'
+  | 'yc_xr_rh'
+  | 'yc_habito'
+  | 'yc_impact'
+  | 'yc_impact_rh'
+  | 'yc_diamant'
+  | 'yc_acu'
+  | 'yc_aq'
+  | 'fc_permanit'
+  | 'fc_volcanboard'
+  | 'fc_simplisima'
+  | 'fc_duraboard'
+  | 'fc_siding'
+  | 'fc_superboard'
+  | 'fibrosilicato'
+  | 'osb'
+  | 'terciado'
+  | 'smart_panel'
+  | 'aquapanel_out'
+  | 'aquapanel_in'
+  | 'volcoglass'
+  | 'spglass'
+  | 'weather_defence'
+  | 'mgo'
+  | 'ceramica'
+  | 'estuco'
+  | 'acero_galv'
+  | 'madera_machihembrada'
+  | 'pvc_siding';
+
+export type InsulationType =
+  | 'ninguna'
+  | 'lana_vidrio'
+  | 'lana_mineral'
+  | 'lana_roca'
+  | 'eps'
+  | 'pir'
+  | 'celulosa'
+  | 'lana_pet'
+  | 'paja_tierra'
+  | 'carton_panal';
+
+export interface BoardLayer {
+  type: BoardType;
+  thicknessMm: number;
+  label?: string;
+}
+
+export interface AssemblySpec {
+  id: string;
+  code: string;
+  name: string;
+  category: WallCategory;
+  coreType: CoreType;
+  coreDepthMm: number;
+  studConfig: StudConfig;
+  spacingCm: number;
+  faceABoards: BoardLayer[];
+  faceBBoards: BoardLayer[];
+  insulationType: InsulationType;
+  insulationThicknessMm: number;
+  insulationDensityKgM3: number | null;
+  doubleInsulation?: boolean;
+  eifsThicknessMm?: number;
+  notes?: string;
+}
+
+export type FireRating = 'F-15' | 'F-30' | 'F-60' | 'F-90' | 'F-120' | 'F-150' | 'F-180' | 'F-240';
+
+export interface FireSolution {
+  id: string;
+  code: string;
+  title: string;
+  source: 'tradicional' | 'ensayo' | 'asimilacion';
+  fireRating: FireRating;
+  fireMinutes: number;
+  category: WallCategory;
+  institution: string;
+  reportNumber: string;
+  laboratory: string;
+  testDate: string;
+  validity: string;
+  pdfPage: number;
+  description: string;
+  coreType: CoreType;
+  coreDepthMm: number;
+  studConfig: StudConfig;
+  spacingCm: number | null;
+  faceA: BoardLayer[];
+  faceB: BoardLayer[];
+  insulationType: InsulationType;
+  insulationThicknessMm: number;
+  insulationDensityKgM3: number | null;
+  doubleInsulation?: boolean;
+  eifsThicknessMm?: number;
+  totalThicknessMm: number;
+}
+
+export interface FrequencyBandPoint {
+  hz: number;
+  db: number;
+}
+
+export interface AcousticSolution {
+  id: string;
+  code: string;
+  title: string;
+  editionType: 'generico' | 'marca';
+  scope: 'divisorio' | 'exterior' | 'interior';
+  category: WallCategory;
+  institution: string;
+  mechanism: string;
+  responsible: string;
+  validity: string;
+  pdfPage: number;
+  metricLabel: 'Rw' | "R'w";
+  rw: number;
+  rwC: number;
+  rwCtr: number;
+  surfaceMassKgM2: number | null;
+  description: string;
+  coreType: CoreType;
+  coreDepthMm: number;
+  studConfig: StudConfig;
+  spacingCm: number | null;
+  faceA: BoardLayer[];
+  faceB: BoardLayer[];
+  insulationType: InsulationType;
+  insulationThicknessMm: number;
+  insulationDensityKgM3: number | null;
+  doubleInsulation?: boolean;
+  eifsThicknessMm?: number;
+  totalThicknessMm: number;
+  spectrum: FrequencyBandPoint[];
+}
+
+export type MatchLevel = 'exacta' | 'alta' | 'parcial';
+
+export interface MatchBreakdown {
+  criterion: string;
+  status: 'match' | 'close' | 'diff';
+  detail: string;
+}
+
+export interface MatchResult<T> {
+  solution: T;
+  score: number;
+  level: MatchLevel;
+  flippedFaces: boolean;
+  breakdown: MatchBreakdown[];
+  matchedTags: string[];
+  diffTags: string[];
+}
+
+export interface SavedAssembly {
+  spec: AssemblySpec;
+  savedAt: string;
+  topFireCode?: string;
+  topFireRating?: string;
+  topFireScore?: number;
+  topAcousticCode?: string;
+  topAcousticMetric?: string;
+  topAcousticScore?: number;
+}
