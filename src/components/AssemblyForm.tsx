@@ -218,70 +218,20 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
       </div>
 
       <div className="p-4 space-y-4">
-        {/* Quick presets */}
+        {/* Category */}
         <div>
-          <span className="block font-display text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-            Ejemplos rápidos
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {PRESET_ASSEMBLIES.map((preset) => (
-              <button
-                key={preset.spec.id}
-                type="button"
-                onClick={() =>
-                  onChange({
-                    ...preset.spec,
-                    faceABoards: preset.spec.faceABoards.map((b) => ({ ...b })),
-                    faceBBoards: preset.spec.faceBBoards.map((b) => ({ ...b })),
-                  })
-                }
-                className="px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {preset.label}
-              </button>
+          <label className="block text-[11px] font-medium text-slate-600 mb-1">Categoría</label>
+          <select
+            value={spec.category}
+            onChange={(e) => update('category', e.target.value as WallCategory)}
+            className="w-full text-xs text-slate-900 bg-white border border-slate-200 rounded px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+          >
+            {WALL_CATEGORY_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
             ))}
-          </div>
-        </div>
-
-        {/* Identification */}
-        <div className="space-y-2.5 pt-3 border-t border-slate-200">
-          <div className="grid grid-cols-[90px_1fr] gap-2">
-            <div>
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">Código</label>
-              <input
-                type="text"
-                value={spec.code}
-                onChange={(e) => update('code', e.target.value)}
-                placeholder="M-01"
-                className="w-full font-mono text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">Nombre</label>
-              <input
-                type="text"
-                value={spec.name}
-                onChange={(e) => update('name', e.target.value)}
-                placeholder="Ej: Tabique divisorio acústico"
-                className="w-full text-xs text-slate-900 bg-white border border-slate-200 rounded px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">Categoría</label>
-            <select
-              value={spec.category}
-              onChange={(e) => update('category', e.target.value as WallCategory)}
-              className="w-full text-xs text-slate-900 bg-white border border-slate-200 rounded px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-            >
-              {WALL_CATEGORY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          </select>
         </div>
 
         {/* Core / Structure */}
