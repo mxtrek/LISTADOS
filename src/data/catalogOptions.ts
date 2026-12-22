@@ -16,6 +16,8 @@ export const PDF_PATHS = {
   thermal: `${BASE_URL}assets/aistudio/LOSCAT_E14_MAYO_2026_compressed_617f7d7a.pdf`,
 } as const;
 
+export const LOGO_PATH = `${BASE_URL}assets/aistudio/image_c35b913b.png`;
+
 export interface CoreOption {
   value: CoreType;
   label: string;

@@ -3,8 +3,8 @@ import {
   Bookmark,
   BookmarkCheck,
   BookOpen,
-  Compass,
   Database,
+  Mail,
   SlidersHorizontal,
 } from 'lucide-react';
 import type {
@@ -13,7 +13,7 @@ import type {
   FireSolution,
   SavedAssembly,
 } from './types/assembly';
-import { PRESET_ASSEMBLIES } from './data/catalogOptions';
+import { LOGO_PATH, PRESET_ASSEMBLIES } from './data/catalogOptions';
 import { FIRE_SOLUTIONS } from './data/fireSolutions';
 import { ACOUSTIC_SOLUTIONS } from './data/acousticSolutions';
 import { matchAcousticSolutions, matchFireSolutions } from './utils/matcher';
@@ -200,9 +200,11 @@ export default function App() {
             onClick={() => setView('configurador')}
             className="flex items-center gap-2 shrink-0 cursor-pointer"
           >
-            <div className="w-7 h-7 rounded bg-slate-900 text-white flex items-center justify-center">
-              <Compass className="w-4 h-4" />
-            </div>
+            <img
+              src={LOGO_PATH}
+              alt="MAS — Max Ampuero Simpson"
+              className="w-8 h-8 object-contain shrink-0"
+            />
             <div className="text-sm font-bold tracking-tight text-slate-900 whitespace-nowrap">
               Soluciones Constructivas
             </div>
@@ -266,9 +268,38 @@ export default function App() {
           <div className="grid grid-cols-1 lg:grid-cols-[400px_minmax(0,1fr)] gap-5 lg:h-full print:block print:h-auto">
             <aside
               ref={leftPaneRef}
-              className="lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll no-print"
+              className="lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll space-y-3 no-print"
             >
               <AssemblyForm spec={spec} onChange={setSpec} />
+
+              <footer className="bg-white border border-slate-200 rounded-md p-3.5 flex items-start gap-3">
+                <img
+                  src={LOGO_PATH}
+                  alt="Logo MAS"
+                  className="w-11 h-11 object-contain shrink-0 mt-0.5"
+                />
+                <div className="min-w-0 leading-snug">
+                  <div className="text-xs font-bold tracking-wide text-slate-900">
+                    MAX AMPUERO SIMPSON
+                  </div>
+                  <div className="text-[11px] font-semibold text-slate-700 mt-0.5">
+                    ARQUITECTO
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-600 mt-0.5">
+                    ASESOR SUSTENTABLE
+                  </div>
+                  <div className="text-[10px] font-mono font-medium text-slate-500 mt-1">
+                    CES | CVS | CEV | MINERGIE | ENV SP
+                  </div>
+                  <a
+                    href="mailto:mampuero@runbox.com"
+                    className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 hover:underline mt-2 break-all"
+                  >
+                    <Mail className="w-3 h-3 shrink-0" />
+                    mampuero@runbox.com
+                  </a>
+                </div>
+              </footer>
             </aside>
             <section
               ref={rightPaneRef}
