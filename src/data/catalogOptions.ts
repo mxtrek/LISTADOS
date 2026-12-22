@@ -8,10 +8,12 @@ import type {
   WallCategory,
 } from '../types/assembly';
 
+const BASE_URL = import.meta.env.BASE_URL;
+
 export const PDF_PATHS = {
-  fire: '/assets/aistudio/00_Listado-Oficial-de-Comportamiento-al-Fuego-de-Elementos-y-Componentes-de-la-Construccion_-ED17-2025-NVO_1896a125.pdf',
-  acoustic: '/assets/aistudio/LISTADO-OFICIAL-VIGENTE-LOSCAA-2024_73431056.pdf',
-  thermal: '/assets/aistudio/LOSCAT_E14_MAYO_2026_compressed_617f7d7a.pdf',
+  fire: `${BASE_URL}assets/aistudio/00_Listado-Oficial-de-Comportamiento-al-Fuego-de-Elementos-y-Componentes-de-la-Construccion_-ED17-2025-NVO_1896a125.pdf`,
+  acoustic: `${BASE_URL}assets/aistudio/LISTADO-OFICIAL-VIGENTE-LOSCAA-2024_73431056.pdf`,
+  thermal: `${BASE_URL}assets/aistudio/LOSCAT_E14_MAYO_2026_compressed_617f7d7a.pdf`,
 } as const;
 
 export interface CoreOption {
