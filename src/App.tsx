@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -48,6 +48,14 @@ export default function App() {
   }));
   const [savedItems, setSavedItems] = useState<SavedAssembly[]>(loadInitialSaved);
   const [justSaved, setJustSaved] = useState(false);
+  const leftPaneRef = useRef<HTMLElement>(null);
+  const rightPaneRef = useRef<HTMLElement>(null);
+
+  const scrollPanesToTop = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    leftPaneRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    rightPaneRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     try {
@@ -113,7 +121,7 @@ export default function App() {
       eifsThicknessMm: sol.eifsThicknessMm,
     });
     setView('configurador');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollPanesToTop();
   };
 
   const handleLoadAcousticSolution = (sol: AcousticSolution) => {
@@ -135,7 +143,7 @@ export default function App() {
       eifsThicknessMm: sol.eifsThicknessMm,
     });
     setView('configurador');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollPanesToTop();
   };
 
   const handleLoadSaved = (savedSpec: AssemblySpec) => {
@@ -145,7 +153,7 @@ export default function App() {
       faceBBoards: savedSpec.faceBBoards.map((b) => ({ ...b })),
     });
     setView('configurador');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollPanesToTop();
   };
 
   const handleDuplicateSaved = (savedSpec: AssemblySpec) => {
@@ -178,9 +186,13 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#f5f6f8] text-slate-900 flex flex-col">
+    <div
+      className={`min-h-screen bg-[#f5f6f8] text-slate-900 flex flex-col print:h-auto print:overflow-visible ${
+        view === 'configurador' ? 'lg:h-screen lg:overflow-hidden' : ''
+      }`}
+    >
       {/* 3-zone top bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 no-print">
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shrink-0 no-print">
         <div className="max-w-[1440px] mx-auto px-4 lg:px-6 h-14 flex items-center justify-between gap-4">
           {/* Left: Brand */}
           <button
@@ -191,13 +203,8 @@ export default function App() {
             <div className="w-7 h-7 rounded bg-slate-900 text-white flex items-center justify-center">
               <Compass className="w-4 h-4" />
             </div>
-            <div className="text-left leading-none">
-              <div className="text-sm font-bold tracking-tight text-slate-900">
-                Escantillón
-              </div>
-              <div className="text-[10px] font-medium text-slate-500 mt-0.5 hidden sm:block">
-                Detalles MINVU
-              </div>
+            <div className="text-sm font-bold tracking-tight text-slate-900 whitespace-nowrap">
+              Soluciones Constructivas
             </div>
           </button>
 
@@ -250,13 +257,23 @@ export default function App() {
       </header>
 
       {/* Main content */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 lg:px-6 py-5">
+      <main
+        className={`flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-4 lg:px-6 print:overflow-visible print:py-0 ${
+          view === 'configurador' ? 'py-5 lg:py-0 lg:overflow-hidden' : 'py-5'
+        }`}
+      >
         {view === 'configurador' && (
-          <div className="grid grid-cols-1 lg:grid-cols-[390px_minmax(0,1fr)] gap-5 items-start">
-            <aside className="lg:sticky lg:top-[72px] no-print">
+          <div className="grid grid-cols-1 lg:grid-cols-[400px_minmax(0,1fr)] gap-5 lg:h-full print:block print:h-auto">
+            <aside
+              ref={leftPaneRef}
+              className="lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll no-print"
+            >
               <AssemblyForm spec={spec} onChange={setSpec} />
             </aside>
-            <section className="space-y-4 min-w-0">
+            <section
+              ref={rightPaneRef}
+              className="space-y-4 min-w-0 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll print:overflow-visible print:h-auto print:py-0"
+            >
               <SectionDiagram spec={spec} />
               <ResultsPanel
                 spec={spec}
