@@ -1,4 +1,4 @@
-import { Copy, Layers, RotateCcw } from 'lucide-react';
+import { ArrowLeftRight, Copy, Layers, RotateCcw } from 'lucide-react';
 import type {
   AssemblySpec,
   BoardLayer,
@@ -99,11 +99,19 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
     });
   };
 
+  const swapFaces = () => {
+    onChange({
+      ...spec,
+      faceABoards: spec.faceBBoards.map((b) => ({ ...b })),
+      faceBBoards: spec.faceABoards.map((b) => ({ ...b })),
+    });
+  };
+
   const renderFaceSection = (side: 'A' | 'B', title: string, subtitle: string) => {
     const boards = side === 'A' ? spec.faceABoards : spec.faceBBoards;
     return (
       <div className="space-y-3 pt-4 border-t border-slate-200">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800">
               {title}
@@ -111,14 +119,25 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
             <p className="text-[11px] text-slate-500">{subtitle}</p>
           </div>
           {side === 'B' && (
-            <button
-              type="button"
-              onClick={() => update('faceBBoards', spec.faceABoards.map((b) => ({ ...b })))}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Copy className="w-3 h-3" />
-              Igualar a A
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => update('faceBBoards', spec.faceABoards.map((b) => ({ ...b })))}
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Copy className="w-3 h-3" />
+                Igualar a A
+              </button>
+              <button
+                type="button"
+                onClick={swapFaces}
+                title="Intercambiar placas entre Cara A y Cara B"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ArrowLeftRight className="w-3 h-3" />
+                Intercambiar
+              </button>
+            </div>
           )}
         </div>
 
