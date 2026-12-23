@@ -20,9 +20,11 @@ import { matchAcousticSolutions, matchFireSolutions } from './utils/matcher';
 import { AssemblyForm } from './components/AssemblyForm';
 import { SectionDiagram } from './components/SectionDiagram';
 import { ResultsPanel } from './components/ResultsPanel';
+import { HygrothermalPanel } from './components/HygrothermalPanel';
 import { CatalogExplorer } from './components/CatalogExplorer';
 import { SavedAssemblies } from './components/SavedAssemblies';
 import { NormativeGuide } from './components/NormativeGuide';
+import { resolveFreeModeOptions } from './data/hygrothermal';
 
 type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas';
 
@@ -314,13 +316,46 @@ export default function App() {
                   setSpec((prev) => ({ ...prev, mode: 'libres', freeLayers: nextLayers }))
                 }
               />
-              <ResultsPanel
-                spec={spec}
-                fireResults={fireResults}
-                acousticResults={acousticResults}
-                onLoadFire={handleLoadFireSolution}
-                onLoadAcoustic={handleLoadAcousticSolution}
-              />
+              {(() => {
+                if (spec.mode === 'libres') {
+                  const opts = resolveFreeModeOptions(spec);
+                  const showCatalog =
+                    opts.verifyFire || opts.verifyAcoustic || opts.verifyThermal;
+                  return (
+                    <>
+                      {opts.hygrothermalCalc && (
+                        <HygrothermalPanel
+                          spec={spec}
+                          onClimateChange={(climate) =>
+                            setSpec((prev) => ({ ...prev, climate }))
+                          }
+                        />
+                      )}
+                      {showCatalog && (
+                        <ResultsPanel
+                          spec={spec}
+                          fireResults={fireResults}
+                          acousticResults={acousticResults}
+                          onLoadFire={handleLoadFireSolution}
+                          onLoadAcoustic={handleLoadAcousticSolution}
+                          showFire={opts.verifyFire}
+                          showAcoustic={opts.verifyAcoustic}
+                          showThermal={opts.verifyThermal}
+                        />
+                      )}
+                    </>
+                  );
+                }
+                return (
+                  <ResultsPanel
+                    spec={spec}
+                    fireResults={fireResults}
+                    acousticResults={acousticResults}
+                    onLoadFire={handleLoadFireSolution}
+                    onLoadAcoustic={handleLoadAcousticSolution}
+                  />
+                );
+              })()}
             </section>
           </div>
         )}

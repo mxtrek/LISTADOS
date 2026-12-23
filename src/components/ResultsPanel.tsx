@@ -35,6 +35,9 @@ interface ResultsPanelProps {
   acousticResults: MatchResult<AcousticSolution>[];
   onLoadFire: (sol: FireSolution) => void;
   onLoadAcoustic: (sol: AcousticSolution) => void;
+  showFire?: boolean;
+  showAcoustic?: boolean;
+  showThermal?: boolean;
 }
 
 type ResultTab = 'fuego' | 'acustico' | 'termico';
@@ -160,6 +163,9 @@ export function ResultsPanel({
   acousticResults,
   onLoadFire,
   onLoadAcoustic,
+  showFire = true,
+  showAcoustic = true,
+  showThermal = true,
 }: ResultsPanelProps) {
   const [tab, setTab] = useState<ResultTab>('fuego');
   const [matchFilter, setMatchFilter] = useState<MatchFilter>('todas');
@@ -167,6 +173,28 @@ export function ResultsPanel({
   const [minRw, setMinRw] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const effectiveTab: ResultTab | null =
+    (tab === 'fuego' && showFire) ||
+    (tab === 'acustico' && showAcoustic) ||
+    (tab === 'termico' && showThermal)
+      ? tab
+      : showFire
+      ? 'fuego'
+      : showAcoustic
+      ? 'acustico'
+      : showThermal
+      ? 'termico'
+      : null;
+
+  const visibleKpiCount =
+    (showFire ? 1 : 0) + (showAcoustic ? 1 : 0) + (showThermal ? 1 : 0) + 1;
+  const kpiGridCols =
+    visibleKpiCount === 4
+      ? 'grid-cols-2 lg:grid-cols-4'
+      : visibleKpiCount === 3
+      ? 'grid-cols-1 sm:grid-cols-3'
+      : 'grid-cols-2';
 
   const totalMm = computeTotalThicknessMm(spec);
   const thermal = useMemo(() => estimateThermalPerformance(spec), [spec]);
@@ -211,70 +239,80 @@ export function ResultsPanel({
     }).slice(0, 24);
   }, [acousticResults, matchFilter, minRw, searchQuery]);
 
+  if (!effectiveTab) {
+    return null;
+  }
+
   return (
     <div className="space-y-3">
       {/* Compact KPI summary strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2 font-display text-xs font-bold uppercase tracking-wider text-slate-500">
-            <span>Mejor Fuego</span>
-            <Flame className="w-3.5 h-3.5 text-amber-600" />
-          </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
-              {topFire ? topFire.solution.fireRating : '—'}
-            </span>
-            {topFire && (
-              <span className={`font-mono text-[11px] font-medium ${matchTextColor(topFire.level)}`}>
-                {topFire.score}%
+      <div className={`grid ${kpiGridCols} gap-2.5`}>
+        {showFire && (
+          <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2 font-display text-xs font-bold uppercase tracking-wider text-slate-500">
+              <span>Mejor Fuego</span>
+              <Flame className="w-3.5 h-3.5 text-amber-600" />
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                {topFire ? topFire.solution.fireRating : '—'}
               </span>
-            )}
+              {topFire && (
+                <span className={`font-mono text-[11px] font-medium ${matchTextColor(topFire.level)}`}>
+                  {topFire.score}%
+                </span>
+              )}
+            </div>
+            <div className="font-mono text-[11px] text-slate-500 truncate mt-0.5">
+              {topFire ? topFire.solution.code : 'Sin coincidencia'}
+            </div>
           </div>
-          <div className="font-mono text-[11px] text-slate-500 truncate mt-0.5">
-            {topFire ? topFire.solution.code : 'Sin coincidencia'}
-          </div>
-        </div>
+        )}
 
-        <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2 font-display text-xs font-bold uppercase tracking-wider text-slate-500">
-            <span>Mejor Acústica</span>
-            <Volume2 className="w-3.5 h-3.5 text-blue-600" />
-          </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
-              {topAcoustic ? `${topAcoustic.solution.rw} dB` : '—'}
-            </span>
-            {topAcoustic && (
-              <span className={`font-mono text-[11px] font-medium ${matchTextColor(topAcoustic.level)}`}>
-                {topAcoustic.score}%
+        {showAcoustic && (
+          <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2 font-display text-xs font-bold uppercase tracking-wider text-slate-500">
+              <span>Mejor Acústica</span>
+              <Volume2 className="w-3.5 h-3.5 text-blue-600" />
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                {topAcoustic ? `${topAcoustic.solution.rw} dB` : '—'}
               </span>
-            )}
+              {topAcoustic && (
+                <span className={`font-mono text-[11px] font-medium ${matchTextColor(topAcoustic.level)}`}>
+                  {topAcoustic.score}%
+                </span>
+              )}
+            </div>
+            <div className="font-mono text-[11px] text-slate-500 truncate mt-0.5">
+              {topAcoustic ? `${topAcoustic.solution.metricLabel} · ${topAcoustic.solution.code}` : 'Sin coincidencia'}
+            </div>
           </div>
-          <div className="font-mono text-[11px] text-slate-500 truncate mt-0.5">
-            {topAcoustic ? `${topAcoustic.solution.metricLabel} · ${topAcoustic.solution.code}` : 'Sin coincidencia'}
-          </div>
-        </div>
+        )}
 
-        <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2 font-display text-xs font-bold uppercase tracking-wider text-slate-500">
-            <span>Térmica est. (NCh853)</span>
-            <Thermometer className="w-3.5 h-3.5 text-emerald-600" />
+        {showThermal && (
+          <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2 font-display text-xs font-bold uppercase tracking-wider text-slate-500">
+              <span>Térmica est. (NCh853)</span>
+              <Thermometer className="w-3.5 h-3.5 text-emerald-600" />
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
+                U {thermal.u.toFixed(2)}
+              </span>
+              <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                W/m²K
+              </span>
+            </div>
+            <div className="font-mono text-[11px] text-slate-500 truncate mt-0.5">
+              Rt = {thermal.rt.toFixed(2)} m²K/W
+              {thermal.sdTotalM !== undefined && thermal.sdTotalM !== null
+                ? ` · Sd ${formatSdM(thermal.sdTotalM)} m`
+                : ''}
+            </div>
           </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
-              U {thermal.u.toFixed(2)}
-            </span>
-            <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-              W/m²K
-            </span>
-          </div>
-          <div className="font-mono text-[11px] text-slate-500 truncate mt-0.5">
-            Rt = {thermal.rt.toFixed(2)} m²K/W
-            {thermal.sdTotalM !== undefined && thermal.sdTotalM !== null
-              ? ` · Sd ${formatSdM(thermal.sdTotalM)} m`
-              : ''}
-          </div>
-        </div>
+        )}
 
         <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
           <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -299,60 +337,66 @@ export function ResultsPanel({
         {/* Tabs header */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2.5 border-b border-slate-200 bg-slate-50/60">
           <div className="flex items-center gap-1 overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => {
-                setTab('fuego');
-                setExpandedId(null);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                tab === 'fuego'
-                  ? 'border-amber-600 text-slate-900'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <Flame className={`w-3.5 h-3.5 ${tab === 'fuego' ? 'text-amber-600' : 'text-slate-400'}`} />
-              Fuego · LOCF ED17
-              <span className="font-mono text-[11px] text-slate-400">
-                ({exactFireCount > 0 ? `${exactFireCount} exactas` : fireResults.length})
-              </span>
-            </button>
+            {showFire && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('fuego');
+                  setExpandedId(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  effectiveTab === 'fuego'
+                    ? 'border-amber-600 text-slate-900'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Flame className={`w-3.5 h-3.5 ${effectiveTab === 'fuego' ? 'text-amber-600' : 'text-slate-400'}`} />
+                Fuego · LOCF ED17
+                <span className="font-mono text-[11px] text-slate-400">
+                  ({exactFireCount > 0 ? `${exactFireCount} exactas` : fireResults.length})
+                </span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setTab('acustico');
-                setExpandedId(null);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                tab === 'acustico'
-                  ? 'border-blue-700 text-slate-900'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <Volume2 className={`w-3.5 h-3.5 ${tab === 'acustico' ? 'text-blue-700' : 'text-slate-400'}`} />
-              Acústico · LOSCAA ED13
-              <span className="font-mono text-[11px] text-slate-400">
-                ({exactAcousticCount > 0 ? `${exactAcousticCount} exactas` : acousticResults.length})
-              </span>
-            </button>
+            {showAcoustic && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('acustico');
+                  setExpandedId(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  effectiveTab === 'acustico'
+                    ? 'border-blue-700 text-slate-900'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Volume2 className={`w-3.5 h-3.5 ${effectiveTab === 'acustico' ? 'text-blue-700' : 'text-slate-400'}`} />
+                Acústico · LOSCAA ED13
+                <span className="font-mono text-[11px] text-slate-400">
+                  ({exactAcousticCount > 0 ? `${exactAcousticCount} exactas` : acousticResults.length})
+                </span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setTab('termico')}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                tab === 'termico'
-                  ? 'border-emerald-600 text-slate-900'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <Thermometer className={`w-3.5 h-3.5 ${tab === 'termico' ? 'text-emerald-600' : 'text-slate-400'}`} />
-              Térmico · LOSCAT ED14
-            </button>
+            {showThermal && (
+              <button
+                type="button"
+                onClick={() => setTab('termico')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  effectiveTab === 'termico'
+                    ? 'border-emerald-600 text-slate-900'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Thermometer className={`w-3.5 h-3.5 ${effectiveTab === 'termico' ? 'text-emerald-600' : 'text-slate-400'}`} />
+                Térmico · LOSCAT ED14
+              </button>
+            )}
           </div>
         </div>
 
-        {spec.mode === 'libres' && tab !== 'termico' && (
+        {spec.mode === 'libres' && effectiveTab !== 'termico' && (
           <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-900 flex items-center gap-2">
             <Info className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             <span>
@@ -362,7 +406,7 @@ export function ResultsPanel({
         )}
 
         {/* Filters bar */}
-        {tab !== 'termico' && (
+        {effectiveTab !== 'termico' && (
           <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-200 bg-white">
             <div className="relative flex-1 min-w-[180px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -396,7 +440,7 @@ export function ResultsPanel({
               ))}
             </div>
 
-            {tab === 'fuego' ? (
+            {effectiveTab === 'fuego' ? (
               <select
                 aria-label="Filtrar por clasificación al fuego"
                 value={minFireRating}
@@ -428,7 +472,7 @@ export function ResultsPanel({
         )}
 
         {/* Fuego list */}
-        {tab === 'fuego' && (
+        {effectiveTab === 'fuego' && (
           <div className="divide-y divide-slate-200">
             {filteredFire.length === 0 ? (
               <div className="px-6 py-10 text-center">
@@ -593,7 +637,7 @@ export function ResultsPanel({
         )}
 
         {/* Acoustic list */}
-        {tab === 'acustico' && (
+        {effectiveTab === 'acustico' && (
           <div className="divide-y divide-slate-200">
             {filteredAcoustic.length === 0 ? (
               <div className="px-6 py-10 text-center">
@@ -755,7 +799,7 @@ export function ResultsPanel({
         )}
 
         {/* Thermal reference tab */}
-        {tab === 'termico' && (
+        {effectiveTab === 'termico' && (
           <div className="p-4 space-y-5">
             <div className="flex items-start gap-2.5 bg-slate-50 border border-slate-200 rounded px-3.5 py-2.5 text-xs text-slate-700">
               <Info className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />

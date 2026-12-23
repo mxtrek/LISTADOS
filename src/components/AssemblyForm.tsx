@@ -17,6 +17,7 @@ import type {
   BoardType,
   CoreType,
   FreeLayer,
+  FreeModeOptions,
   InsulationType,
   StudConfig,
   WallCategory,
@@ -52,6 +53,7 @@ import {
   getLayerSdM,
   resolveLayerMaterial,
 } from '../data/ditecMaterials';
+import { resolveFreeModeOptions } from '../data/hygrothermal';
 
 interface AssemblyFormProps {
   spec: AssemblySpec;
@@ -67,6 +69,7 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
   const [hoverCavity, setHoverCavity] = useState<({ cavityId: string } & CavityDropCheck) | null>(null);
 
   const mode: AssemblyMode = spec.mode === 'libres' ? 'libres' : 'listados';
+  const freeModeOptions = resolveFreeModeOptions(spec);
   const freeLayers = spec.freeLayers ?? [];
   const coreOpt = CORE_MAP[spec.coreType];
   const insOpt = INSULATION_MAP[spec.insulationType];
@@ -83,10 +86,26 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
         spec.freeLayers && spec.freeLayers.length > 0
           ? spec.freeLayers
           : buildFreeLayersFromSpec(spec);
-      onChange({ ...spec, mode: 'libres', freeLayers: nextLayers });
+      onChange({
+        ...spec,
+        mode: 'libres',
+        freeLayers: nextLayers,
+        freeModeOptions: resolveFreeModeOptions(spec),
+      });
       return;
     }
     onChange({ ...spec, mode: 'listados' });
+  };
+
+  const toggleFreeModeOption = (key: keyof FreeModeOptions) => {
+    onChange({
+      ...spec,
+      mode: 'libres',
+      freeModeOptions: {
+        ...freeModeOptions,
+        [key]: !freeModeOptions[key],
+      },
+    });
   };
 
   const updateFreeLayers = (next: FreeLayer[]) => {
@@ -508,33 +527,88 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
           </h2>
         </div>
 
-        <div className="inline-flex rounded border border-slate-200 bg-white p-0.5 shrink-0" role="tablist" aria-label="Modo de configuración">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'listados'}
-            onClick={() => handleModeChange('listados')}
-            className={`px-2 py-1 text-[11px] font-semibold rounded-sm whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-              mode === 'listados'
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            Materiales listados
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'libres'}
-            onClick={() => handleModeChange('libres')}
-            className={`px-2 py-1 text-[11px] font-semibold rounded-sm whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-              mode === 'libres'
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            Capas libres
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex rounded border border-slate-200 bg-white p-0.5 shrink-0" role="tablist" aria-label="Modo de configuración">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'listados'}
+              onClick={() => handleModeChange('listados')}
+              className={`px-2 py-1 text-[11px] font-semibold rounded-sm whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                mode === 'listados'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              Materiales listados
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'libres'}
+              onClick={() => handleModeChange('libres')}
+              className={`px-2 py-1 text-[11px] font-semibold rounded-sm whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                mode === 'libres'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              Capas libres
+            </button>
+          </div>
+
+          {mode === 'libres' && (
+            <div className="flex flex-wrap items-center gap-1" aria-label="Opciones de verificación en capas libres">
+              <button
+                type="button"
+                aria-pressed={freeModeOptions.verifyFire}
+                onClick={() => toggleFreeModeOption('verifyFire')}
+                className={`px-2 py-1 text-[11px] font-semibold rounded border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  freeModeOptions.verifyFire
+                    ? 'bg-amber-600 text-white border-amber-700'
+                    : 'bg-white text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                Verificar listado fuego
+              </button>
+              <button
+                type="button"
+                aria-pressed={freeModeOptions.verifyAcoustic}
+                onClick={() => toggleFreeModeOption('verifyAcoustic')}
+                className={`px-2 py-1 text-[11px] font-semibold rounded border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  freeModeOptions.verifyAcoustic
+                    ? 'bg-blue-700 text-white border-blue-800'
+                    : 'bg-white text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                Verificar listado acústico
+              </button>
+              <button
+                type="button"
+                aria-pressed={freeModeOptions.verifyThermal}
+                onClick={() => toggleFreeModeOption('verifyThermal')}
+                className={`px-2 py-1 text-[11px] font-semibold rounded border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  freeModeOptions.verifyThermal
+                    ? 'bg-emerald-700 text-white border-emerald-800'
+                    : 'bg-white text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                Verificar listado térmico
+              </button>
+              <button
+                type="button"
+                aria-pressed={freeModeOptions.hygrothermalCalc}
+                onClick={() => toggleFreeModeOption('hygrothermalCalc')}
+                className={`px-2 py-1 text-[11px] font-semibold rounded border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  freeModeOptions.hygrothermalCalc
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                Higrotermia por cálculo
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

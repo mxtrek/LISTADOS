@@ -113,6 +113,21 @@ export interface BoardLayer {
   label?: string;
 }
 
+export interface HygrothermalClimate {
+  cityId: string;
+  tiC: number;
+  hriPct: number;
+  teC: number;
+  hrePct: number;
+}
+
+export interface FreeModeOptions {
+  verifyFire: boolean;
+  verifyAcoustic: boolean;
+  verifyThermal: boolean;
+  hygrothermalCalc: boolean;
+}
+
 export interface AssemblySpec {
   id: string;
   code: string;
@@ -132,6 +147,8 @@ export interface AssemblySpec {
   notes?: string;
   mode?: AssemblyMode;
   freeLayers?: FreeLayer[];
+  freeModeOptions?: FreeModeOptions;
+  climate?: HygrothermalClimate;
 }
 
 export type FireRating = 'F-15' | 'F-30' | 'F-60' | 'F-90' | 'F-120' | 'F-150' | 'F-180' | 'F-240';
