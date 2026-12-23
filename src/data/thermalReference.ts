@@ -1,5 +1,6 @@
 import type { AssemblySpec } from '../types/assembly';
 import { BOARD_MAP, CORE_MAP, INSULATION_MAP } from './catalogOptions';
+import { getAirCavityResistance, getLayerSdM } from './ditecMaterials';
 
 export interface ThermalZoneReq {
   zone: string;
@@ -19,9 +20,22 @@ export const CHILE_THERMAL_ZONES: ThermalZoneReq[] = [
   { zone: '7', label: 'Zona 7 (Extremo austral)', maxUMuro: 0.6, minRtMuro: 1.67, pdfSectionPage: 26 },
 ];
 
+export interface FreeLayerThermalRow {
+  id: string;
+  label: string;
+  thicknessMm: number;
+  lambdaOrR: string;
+  rValue: number;
+  vaporMu: number | 'inf' | null;
+  sdM: number | 'inf' | null;
+  nested?: boolean;
+}
+
 export interface ThermalEstimate {
   rt: number; // m²K/W
   u: number; // W/m²K
+  sdTotalM?: number | 'inf' | null;
+  freeLayerRows?: FreeLayerThermalRow[];
   compliantZones: string[];
   nonCompliantZones: string[];
   note: string;
@@ -38,41 +52,137 @@ export function estimateThermalPerformance(spec: AssemblySpec): ThermalEstimate 
 
   if (spec.mode === 'libres') {
     const layers = spec.freeLayers ?? [];
-    for (const layer of layers) {
+    const freeLayerRows: FreeLayerThermalRow[] = [];
+    let sdSum = 0;
+    let sdHasInf = false;
+    let sdHasValue = false;
+
+    const addSd = (sd: number | 'inf' | null) => {
+      if (sd === 'inf') {
+        sdHasInf = true;
+        sdHasValue = true;
+      } else if (typeof sd === 'number') {
+        sdSum += sd;
+        sdHasValue = true;
+      }
+    };
+
+    layers.forEach((layer, idx) => {
+      const code = `C${idx + 1}`;
       const isCavity =
         layer.hatch === 'steel_stud' || layer.hatch === 'wood_stud' || layer.hatch === 'air';
+
       if (isCavity) {
         const children = layer.children ?? [];
         if (children.length > 0) {
           const bridgeFactor =
             layer.hatch === 'steel_stud' ? 0.72 : layer.hatch === 'wood_stud' ? 0.88 : 1;
           let usedMm = 0;
+          let cavityR = 0;
+
           for (const child of children) {
-            usedMm += Math.max(0, child.thicknessMm);
-            if (child.lambdaWmK && child.lambdaWmK > 0 && child.thicknessMm > 0) {
-              rTotal += (child.thicknessMm / 1000 / child.lambdaWmK) * bridgeFactor;
+            const childThick = Math.max(0, child.thicknessMm);
+            usedMm += childThick;
+            let childR = 0;
+            if (child.lambdaWmK && child.lambdaWmK > 0 && childThick > 0) {
+              childR = (childThick / 1000 / child.lambdaWmK) * bridgeFactor;
+            } else if (child.thermalR !== undefined && child.thermalR !== null) {
+              childR = child.thermalR * bridgeFactor;
             }
+            cavityR += childR;
+            const childSd = getLayerSdM(child);
+            addSd(childSd);
+            freeLayerRows.push({
+              id: child.id,
+              label: `${code} ↳ ${child.name}`,
+              thicknessMm: childThick,
+              lambdaOrR:
+                child.lambdaWmK && child.lambdaWmK > 0
+                  ? `λ ${child.lambdaWmK}`
+                  : `R ${(child.thermalR ?? 0).toFixed(2)}`,
+              rValue: Math.round(childR * 1000) / 1000,
+              vaporMu: child.vaporMu ?? null,
+              sdM: childSd,
+              nested: true,
+            });
           }
-          if (layer.thicknessMm - usedMm >= 5) {
-            rTotal += 0.18;
+
+          const remMm = Math.max(0, layer.thicknessMm - usedMm);
+          if (remMm >= 5) {
+            const airR = getAirCavityResistance(remMm);
+            cavityR += airR;
+            addSd(0.01);
+            freeLayerRows.push({
+              id: `${layer.id}-air-rem`,
+              label: `${code} · Aire residual`,
+              thicknessMm: Math.round(remMm * 10) / 10,
+              lambdaOrR: `R ${airR.toFixed(2)}`,
+              rValue: airR,
+              vaporMu: null,
+              sdM: 0.01,
+              nested: true,
+            });
           }
+
+          rTotal += cavityR;
         } else {
-          rTotal += 0.18;
+          const airR = getAirCavityResistance(layer.thicknessMm);
+          rTotal += airR;
+          const sd = layer.hatch === 'air' ? layer.vaporSdM ?? 0.01 : 0.01;
+          addSd(sd);
+          freeLayerRows.push({
+            id: layer.id,
+            label: `${code} · ${layer.name}`,
+            thicknessMm: Math.max(0, layer.thicknessMm),
+            lambdaOrR: `R ${airR.toFixed(2)}`,
+            rValue: airR,
+            vaporMu: null,
+            sdM: sd,
+          });
         }
-      } else if (layer.lambdaWmK && layer.lambdaWmK > 0 && layer.thicknessMm > 0) {
-        rTotal += layer.thicknessMm / 1000 / layer.lambdaWmK;
+        return;
       }
-    }
+
+      let layerR = 0;
+      let lambdaOrR = '—';
+      if (layer.lambdaWmK && layer.lambdaWmK > 0 && layer.thicknessMm > 0) {
+        layerR = layer.thicknessMm / 1000 / layer.lambdaWmK;
+        lambdaOrR = `λ ${layer.lambdaWmK}`;
+      } else if (layer.thermalR !== undefined && layer.thermalR !== null) {
+        layerR = Math.max(0, layer.thermalR);
+        lambdaOrR = `R ${layerR.toFixed(2)}`;
+      }
+      rTotal += layerR;
+      const sd = getLayerSdM(layer);
+      addSd(sd);
+      freeLayerRows.push({
+        id: layer.id,
+        label: `${code} · ${layer.name}`,
+        thicknessMm: Math.max(0, layer.thicknessMm),
+        lambdaOrR,
+        rValue: Math.round(layerR * 1000) / 1000,
+        vaporMu: layer.vaporMu ?? null,
+        sdM: sd,
+      });
+    });
+
     const rt = Math.round(rTotal * 100) / 100;
     const u = Math.round((1 / rTotal) * 100) / 100;
+    const sdTotalM: number | 'inf' | null = !sdHasValue
+      ? null
+      : sdHasInf
+      ? 'inf'
+      : Math.round(sdSum * 1000) / 1000;
     const compliantZones = CHILE_THERMAL_ZONES.filter((z) => u <= z.maxUMuro).map((z) => z.zone);
     const nonCompliantZones = CHILE_THERMAL_ZONES.filter((z) => u > z.maxUMuro).map((z) => z.zone);
     return {
       rt,
       u,
+      sdTotalM,
+      freeLayerRows,
       compliantZones,
       nonCompliantZones,
-      note: 'Estimación preliminar NCh853 para capas libres (Rsi=0,12 + Rse=0,05). Incluye aislantes dentro de cavidades (con corrección simplificada por puente térmico en acero/madera).',
+      note: 'Estimación NCh853 / ISO 10456 para capas libres (Rsi=0,12 + Rse=0,05). Incluye λ, R de cámaras de aire, aislantes en cavidad (con corrección por puente térmico en acero/madera) y espesor equivalente de vapor Sd.',
     };
   }
 

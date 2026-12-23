@@ -17,7 +17,6 @@ import type {
   BoardType,
   CoreType,
   FreeLayer,
-  FreeLayerHatch,
   InsulationType,
   StudConfig,
   WallCategory,
@@ -27,8 +26,6 @@ import {
   BOARD_OPTIONS,
   CORE_MAP,
   CORE_OPTIONS,
-  FREE_LAYER_HATCH_MAP,
-  FREE_LAYER_HATCH_OPTIONS,
   INSULATION_MAP,
   INSULATION_OPTIONS,
   PRESET_ASSEMBLIES,
@@ -44,6 +41,17 @@ import {
   type CavityDropCheck,
   type FreeLayerRef,
 } from '../data/catalogOptions';
+import {
+  FREE_MATERIALS_LIBRARY,
+  FREE_MATERIAL_GROUPS,
+  FREE_MATERIAL_MAP,
+  applyMaterialToLayer,
+  formatSdM,
+  getAirCavityResistance,
+  getDefaultMaterialForHatch,
+  getLayerSdM,
+  resolveLayerMaterial,
+} from '../data/ditecMaterials';
 
 interface AssemblyFormProps {
   spec: AssemblySpec;
@@ -98,44 +106,48 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
   };
 
   const handleAddFreeLayer = () => {
-    const defaultHatch: FreeLayerHatch = 'gypsum';
-    const meta = FREE_LAYER_HATCH_MAP[defaultHatch];
+    const mat = FREE_MATERIAL_MAP['ditec-60-yc-st'] ?? getDefaultMaterialForHatch('gypsum');
     const newLayer: FreeLayer = {
       id: `fl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      name: meta.defaultName,
-      thicknessMm: meta.defaultThicknessMm,
-      hatch: defaultHatch,
-      lambdaWmK: meta.lambdaWmK,
+      materialId: mat.id,
+      name: mat.defaultName,
+      thicknessMm: mat.defaultThicknessMm,
+      hatch: mat.hatch,
+      lambdaWmK: mat.lambdaWmK,
+      thermalR: mat.thermalR ?? null,
+      vaporMu: mat.vaporMu ?? null,
+      vaporMuWet: mat.vaporMuWet ?? null,
+      vaporSdM: mat.vaporSdM ?? null,
     };
     updateFreeLayers([...freeLayers, newLayer]);
   };
 
-  const handleUpdateFreeLayer = (id: string, patch: Partial<FreeLayer>) => {
+  const handleSelectFreeLayerMaterial = (id: string, materialId: string) => {
+    const mat = FREE_MATERIAL_MAP[materialId];
+    if (!mat) return;
     const next: FreeLayer[] = [];
     for (const layer of freeLayers) {
       if (layer.id !== id) {
         next.push(layer);
         continue;
       }
-      if (patch.hatch && patch.hatch !== layer.hatch) {
-        const meta = FREE_LAYER_HATCH_MAP[patch.hatch];
-        const becomingNonCavity = !isCavityHatch(patch.hatch);
-        const updatedLayer: FreeLayer = {
-          ...layer,
-          ...patch,
-          name: patch.name ?? meta.defaultName,
-          lambdaWmK: patch.lambdaWmK !== undefined ? patch.lambdaWmK : meta.lambdaWmK,
-          ...(becomingNonCavity ? { allowCavity: false, children: [] } : {}),
-        };
-        next.push(updatedLayer);
-        // Release any nested insulation safely back into the stack instead of discarding it
-        if (becomingNonCavity && layer.children && layer.children.length > 0) {
-          next.push(...layer.children);
-        }
-        continue;
+      const becomingNonCavity = !isCavityHatch(mat.hatch);
+      const keepThick =
+        (isCavityHatch(layer.hatch) && isCavityHatch(mat.hatch)) ||
+        (layer.hatch === 'concrete' && mat.hatch === 'concrete') ||
+        (layer.hatch === 'brick' && mat.hatch === 'brick');
+      const updatedLayer = applyMaterialToLayer(layer, mat, keepThick);
+      next.push(updatedLayer);
+      // Release any nested insulation safely back into the stack instead of discarding it
+      if (becomingNonCavity && layer.children && layer.children.length > 0) {
+        next.push(...layer.children);
       }
-      next.push({ ...layer, ...patch });
     }
+    updateFreeLayers(next);
+  };
+
+  const handleUpdateFreeLayer = (id: string, patch: Partial<FreeLayer>) => {
+    const next = freeLayers.map((layer) => (layer.id === id ? { ...layer, ...patch } : layer));
     updateFreeLayers(next);
   };
 
@@ -172,22 +184,25 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
     updateFreeLayers(updated);
   };
 
+  const handleSelectCavityChildMaterial = (cavityId: string, childId: string, materialId: string) => {
+    const mat = FREE_MATERIAL_MAP[materialId];
+    if (!mat) return;
+    const next = freeLayers.map((layer) => {
+      if (layer.id !== cavityId) return layer;
+      const children = (layer.children ?? []).map((child) =>
+        child.id === childId ? applyMaterialToLayer(child, mat, true) : child
+      );
+      return { ...layer, children };
+    });
+    updateFreeLayers(next);
+  };
+
   const handleUpdateCavityChild = (cavityId: string, childId: string, patch: Partial<FreeLayer>) => {
     const next = freeLayers.map((layer) => {
       if (layer.id !== cavityId) return layer;
-      const children = (layer.children ?? []).map((child) => {
-        if (child.id !== childId) return child;
-        if (patch.hatch && patch.hatch !== child.hatch) {
-          const meta = FREE_LAYER_HATCH_MAP[patch.hatch];
-          return {
-            ...child,
-            ...patch,
-            name: patch.name ?? meta.defaultName,
-            lambdaWmK: patch.lambdaWmK !== undefined ? patch.lambdaWmK : meta.lambdaWmK,
-          };
-        }
-        return { ...child, ...patch };
-      });
+      const children = (layer.children ?? []).map((child) =>
+        child.id === childId ? { ...child, ...patch } : child
+      );
       return { ...layer, children };
     });
     updateFreeLayers(next);
@@ -564,8 +579,13 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
           ) : (
             <div className="space-y-2">
               {freeLayers.map((layer, idx) => {
-                const hatchMeta = FREE_LAYER_HATCH_MAP[layer.hatch];
+                const mat = resolveLayerMaterial(layer);
                 const isCavity = isCavityHatch(layer.hatch);
+                const isAirLayer = layer.hatch === 'air';
+                const usesDirectR = !isAirLayer && mat?.thermalR !== undefined && mat?.thermalR !== null && layer.lambdaWmK === null;
+                const usesDirectSd = mat?.vaporSdM !== undefined && mat?.vaporSdM !== null;
+                const layerSd = getLayerSdM(layer);
+                const airR = isAirLayer ? getAirCavityResistance(layer.thicknessMm) : null;
                 const cavityChildren = layer.children ?? [];
                 const usedMm = getCavityUsedMm(layer);
                 const remainingMm = Math.round((layer.thicknessMm - usedMm) * 10) / 10;
@@ -640,7 +660,7 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                         type="text"
                         value={layer.name}
                         onChange={(e) => handleUpdateFreeLayer(layer.id, { name: e.target.value })}
-                        placeholder={hatchMeta.defaultName}
+                        placeholder={mat?.defaultName ?? 'Material'}
                         aria-label={`Nombre de capa ${idx + 1}`}
                         className="flex-1 min-w-0 text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                       />
@@ -682,36 +702,36 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-[minmax(0,1fr)_74px_66px] gap-1.5 items-end">
-                      <div>
-                        <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
-                          Material
-                        </label>
-                        <select
-                          aria-label={`Material de capa ${idx + 1}`}
-                          value={layer.hatch}
-                          onChange={(e) =>
-                            handleUpdateFreeLayer(layer.id, {
-                              hatch: e.target.value as FreeLayerHatch,
-                            })
-                          }
-                          className="w-full min-w-0 text-[11px] font-medium text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                        >
-                          {FREE_LAYER_HATCH_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                    <div>
+                      <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                        Material
+                      </label>
+                      <select
+                        aria-label={`Material de capa ${idx + 1}`}
+                        value={layer.materialId && FREE_MATERIAL_MAP[layer.materialId] ? layer.materialId : (mat?.id ?? 'ditec-60-yc-st')}
+                        onChange={(e) => handleSelectFreeLayerMaterial(layer.id, e.target.value)}
+                        className="w-full min-w-0 text-[11px] font-medium text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                      >
+                        {FREE_MATERIAL_GROUPS.map((group) => (
+                          <optgroup key={group} label={group}>
+                            {FREE_MATERIALS_LIBRARY.filter((m) => m.group === group).map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
 
+                    <div className="grid grid-cols-3 gap-1.5 items-end">
                       <div>
                         <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
                           Espesor (mm)
                         </label>
                         <input
                           type="number"
-                          min={0.5}
+                          min={0}
                           max={1000}
                           step="any"
                           aria-label={`Espesor de capa ${idx + 1}`}
@@ -728,33 +748,131 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                       <div>
                         <label
                           className="block text-[10px] font-medium text-slate-500 mb-0.5"
-                          title="Conductividad térmica λ (W/m·K)"
-                        >
-                          λ (W/mK)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          step="0.001"
-                          placeholder="—"
-                          disabled={layer.hatch === 'air'}
-                          aria-label={`Lambda de capa ${idx + 1}`}
-                          value={layer.hatch === 'air' ? '' : (layer.lambdaWmK ?? '')}
-                          onChange={(e) =>
-                            handleUpdateFreeLayer(layer.id, {
-                              lambdaWmK: e.target.value === '' ? null : Math.max(0, Number(e.target.value)),
-                            })
+                          title={
+                            isAirLayer
+                              ? 'Resistencia térmica de cámara de aire según espesor (NCh853)'
+                              : usesDirectR
+                              ? 'Resistencia térmica R (m²·K/W)'
+                              : 'Conductividad térmica λ (W/m·K)'
                           }
-                          className="w-full font-mono text-[11px] text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                        />
+                        >
+                          {isAirLayer || usesDirectR ? 'R (m²K/W)' : 'λ (W/mK)'}
+                        </label>
+                        {isAirLayer ? (
+                          <input
+                            type="text"
+                            readOnly
+                            value={airR !== null ? airR.toFixed(2) : '—'}
+                            aria-label={`R de capa ${idx + 1}`}
+                            className="w-full font-mono text-[11px] text-slate-600 bg-slate-100 border border-slate-200 rounded px-1.5 py-1"
+                          />
+                        ) : usesDirectR ? (
+                          <input
+                            type="number"
+                            min={0}
+                            max={20}
+                            step="0.01"
+                            aria-label={`R de capa ${idx + 1}`}
+                            value={layer.thermalR ?? 0}
+                            onChange={(e) =>
+                              handleUpdateFreeLayer(layer.id, {
+                                thermalR: Math.max(0, Number(e.target.value) || 0),
+                              })
+                            }
+                            className="w-full font-mono text-[11px] text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                          />
+                        ) : (
+                          <input
+                            type="number"
+                            min={0}
+                            max={500}
+                            step="0.001"
+                            placeholder="—"
+                            aria-label={`Lambda de capa ${idx + 1}`}
+                            value={layer.lambdaWmK ?? ''}
+                            onChange={(e) =>
+                              handleUpdateFreeLayer(layer.id, {
+                                lambdaWmK:
+                                  e.target.value === '' ? null : Math.max(0, Number(e.target.value)),
+                              })
+                            }
+                            className="w-full font-mono text-[11px] text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                          />
+                        )}
+                      </div>
+
+                      <div>
+                        <label
+                          className="block text-[10px] font-medium text-slate-500 mb-0.5"
+                          title={
+                            usesDirectSd
+                              ? 'Espesor de aire equivalente Sd (m)'
+                              : 'Factor de resistencia al vapor de agua μ [-]'
+                          }
+                        >
+                          {usesDirectSd ? 'Sd (m)' : 'μ [-]'}
+                        </label>
+                        {usesDirectSd ? (
+                          <input
+                            type="number"
+                            min={0}
+                            max={5000}
+                            step="0.01"
+                            aria-label={`Sd de capa ${idx + 1}`}
+                            value={layer.vaporSdM ?? ''}
+                            onChange={(e) =>
+                              handleUpdateFreeLayer(layer.id, {
+                                vaporSdM:
+                                  e.target.value === '' ? null : Math.max(0, Number(e.target.value)),
+                              })
+                            }
+                            className="w-full font-mono text-[11px] text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                          />
+                        ) : layer.vaporMu === 'inf' ? (
+                          <div
+                            title="Barrera de vapor infinita (ISO 10456)"
+                            className="w-full font-mono text-[11px] text-slate-700 bg-slate-100 border border-slate-200 rounded px-1.5 py-1"
+                          >
+                            ∞
+                          </div>
+                        ) : (
+                          <input
+                            type="number"
+                            min={0}
+                            max={1000000}
+                            step="any"
+                            placeholder="—"
+                            aria-label={`Mu de capa ${idx + 1}`}
+                            value={typeof layer.vaporMu === 'number' ? layer.vaporMu : ''}
+                            onChange={(e) =>
+                              handleUpdateFreeLayer(layer.id, {
+                                vaporMu:
+                                  e.target.value === '' ? null : Math.max(0, Number(e.target.value)),
+                              })
+                            }
+                            className="w-full font-mono text-[11px] text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                          />
+                        )}
                       </div>
                     </div>
 
-                    {/* Preset thickness quick-picks for steel_stud, wood_stud, and brick (concrete stays free) */}
-                    {hatchMeta?.typicalThicknessesMm && hatchMeta.typicalThicknessesMm.length > 0 && (
+                    {/* Compact hygrothermal summary note */}
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] text-slate-500">
+                      <span className="truncate">
+                        {mat?.group}
+                        {mat?.note ? ` · ${mat.note}` : ''}
+                      </span>
+                      {layerSd !== null && (
+                        <span className="font-mono tabular-nums whitespace-nowrap text-slate-600">
+                          Sd = {formatSdM(layerSd)} m
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Preset thickness quick-picks (concrete intentionally stays free) */}
+                    {mat?.typicalThicknessesMm && mat.typicalThicknessesMm.length > 0 && (
                       <div className="flex flex-wrap gap-1 pt-0.5">
-                        {hatchMeta.typicalThicknessesMm.map((mm) => (
+                        {mat.typicalThicknessesMm.map((mm) => (
                           <button
                             key={mm}
                             type="button"
@@ -856,103 +974,138 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
 
                             {cavityChildren.length > 0 && (
                               <div className="space-y-1.5">
-                                {cavityChildren.map((child) => (
-                                  <div
-                                    key={child.id}
-                                    draggable
-                                    onDragStart={(e) => {
-                                      e.stopPropagation();
-                                      setDragItem({ id: child.id, parentCavityId: layer.id });
-                                      e.dataTransfer.effectAllowed = 'move';
-                                      e.dataTransfer.setData('text/plain', child.id);
-                                    }}
-                                    onDragEnd={clearDragState}
-                                    className={`bg-amber-50/60 border rounded px-2 py-1.5 space-y-1 ${
-                                      dragItem?.id === child.id
-                                        ? 'opacity-50 border-amber-400'
-                                        : 'border-amber-200'
-                                    }`}
-                                  >
-                                    <div className="flex items-center gap-1">
-                                      <GripVertical className="w-3 h-3 text-amber-500 cursor-grab shrink-0" />
-                                      <input
-                                        type="text"
-                                        value={child.name}
-                                        onChange={(e) =>
-                                          handleUpdateCavityChild(layer.id, child.id, {
-                                            name: e.target.value,
-                                          })
-                                        }
-                                        className="flex-1 min-w-0 text-[11px] font-medium text-slate-900 bg-white border border-amber-200 rounded px-1.5 py-0.5 focus:outline-none focus:border-amber-500"
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => handleMoveChildOut(layer.id, child.id)}
-                                        title="Sacar de la cavidad"
-                                        className="px-1.5 py-0.5 text-[10px] font-medium text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-100 cursor-pointer whitespace-nowrap"
-                                      >
-                                        Sacar
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveCavityChild(layer.id, child.id)}
-                                        title="Eliminar aislante"
-                                        className="p-0.5 text-slate-400 hover:text-red-600 cursor-pointer"
-                                      >
-                                        <Trash2 className="w-3 h-3" />
-                                      </button>
-                                    </div>
-                                    <div className="grid grid-cols-[minmax(0,1fr)_64px_56px] gap-1 items-center">
+                                {cavityChildren.map((child) => {
+                                  const childMat = resolveLayerMaterial(child);
+                                  return (
+                                    <div
+                                      key={child.id}
+                                      draggable
+                                      onDragStart={(e) => {
+                                        e.stopPropagation();
+                                        setDragItem({ id: child.id, parentCavityId: layer.id });
+                                        e.dataTransfer.effectAllowed = 'move';
+                                        e.dataTransfer.setData('text/plain', child.id);
+                                      }}
+                                      onDragEnd={clearDragState}
+                                      className={`bg-amber-50/60 border rounded px-2 py-1.5 space-y-1 ${
+                                        dragItem?.id === child.id
+                                          ? 'opacity-50 border-amber-400'
+                                          : 'border-amber-200'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-1">
+                                        <GripVertical className="w-3 h-3 text-amber-500 cursor-grab shrink-0" />
+                                        <input
+                                          type="text"
+                                          value={child.name}
+                                          onChange={(e) =>
+                                            handleUpdateCavityChild(layer.id, child.id, {
+                                              name: e.target.value,
+                                            })
+                                          }
+                                          className="flex-1 min-w-0 text-[11px] font-medium text-slate-900 bg-white border border-amber-200 rounded px-1.5 py-0.5 focus:outline-none focus:border-amber-500"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => handleMoveChildOut(layer.id, child.id)}
+                                          title="Sacar de la cavidad"
+                                          className="px-1.5 py-0.5 text-[10px] font-medium text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                                        >
+                                          Sacar
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveCavityChild(layer.id, child.id)}
+                                          title="Eliminar aislante"
+                                          className="p-0.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      </div>
                                       <select
-                                        value={child.hatch}
+                                        value={
+                                          child.materialId && FREE_MATERIAL_MAP[child.materialId]
+                                            ? child.materialId
+                                            : (childMat?.id ?? 'ditec-26-lana-vidrio-11')
+                                        }
                                         onChange={(e) =>
-                                          handleUpdateCavityChild(layer.id, child.id, {
-                                            hatch: e.target.value as FreeLayerHatch,
-                                          })
+                                          handleSelectCavityChildMaterial(
+                                            layer.id,
+                                            child.id,
+                                            e.target.value
+                                          )
                                         }
                                         className="w-full min-w-0 text-[10px] font-medium text-slate-800 bg-white border border-amber-200 rounded px-1 py-0.5"
                                       >
-                                        {FREE_LAYER_HATCH_OPTIONS.filter((o) =>
-                                          isInsulationHatch(o.value)
-                                        ).map((opt) => (
-                                          <option key={opt.value} value={opt.value}>
-                                            {opt.label}
+                                        {FREE_MATERIALS_LIBRARY.filter((m) =>
+                                          isInsulationHatch(m.hatch)
+                                        ).map((m) => (
+                                          <option key={m.id} value={m.id}>
+                                            {m.label}
                                           </option>
                                         ))}
                                       </select>
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        max={Math.max(1, layer.thicknessMm)}
-                                        step="any"
-                                        value={child.thicknessMm}
-                                        onChange={(e) =>
-                                          handleUpdateCavityChild(layer.id, child.id, {
-                                            thicknessMm: Math.max(0, Number(e.target.value) || 0),
-                                          })
-                                        }
-                                        className="w-full font-mono text-[10px] text-slate-900 bg-white border border-amber-200 rounded px-1 py-0.5"
-                                      />
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        max={10}
-                                        step="0.001"
-                                        placeholder="λ"
-                                        value={child.lambdaWmK ?? ''}
-                                        onChange={(e) =>
-                                          handleUpdateCavityChild(layer.id, child.id, {
-                                            lambdaWmK:
-                                              e.target.value === ''
-                                                ? null
-                                                : Math.max(0, Number(e.target.value)),
-                                          })
-                                        }
-                                        className="w-full font-mono text-[10px] text-slate-900 bg-white border border-amber-200 rounded px-1 py-0.5"
-                                      />
+                                      <div className="grid grid-cols-3 gap-1 items-center">
+                                        <label className="text-[9px] text-slate-500">
+                                          e (mm)
+                                          <input
+                                            type="number"
+                                            min={1}
+                                            max={Math.max(1, layer.thicknessMm)}
+                                            step="any"
+                                            value={child.thicknessMm}
+                                            onChange={(e) =>
+                                              handleUpdateCavityChild(layer.id, child.id, {
+                                                thicknessMm: Math.max(0, Number(e.target.value) || 0),
+                                              })
+                                            }
+                                            className="w-full font-mono text-[10px] text-slate-900 bg-white border border-amber-200 rounded px-1 py-0.5"
+                                          />
+                                        </label>
+                                        <label className="text-[9px] text-slate-500">
+                                          λ (W/mK)
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            max={10}
+                                            step="0.001"
+                                            placeholder="λ"
+                                            value={child.lambdaWmK ?? ''}
+                                            onChange={(e) =>
+                                              handleUpdateCavityChild(layer.id, child.id, {
+                                                lambdaWmK:
+                                                  e.target.value === ''
+                                                    ? null
+                                                    : Math.max(0, Number(e.target.value)),
+                                              })
+                                            }
+                                            className="w-full font-mono text-[10px] text-slate-900 bg-white border border-amber-200 rounded px-1 py-0.5"
+                                          />
+                                        </label>
+                                        <label className="text-[9px] text-slate-500">
+                                          μ [-]
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            max={1000000}
+                                            step="any"
+                                            placeholder="μ"
+                                            value={typeof child.vaporMu === 'number' ? child.vaporMu : ''}
+                                            onChange={(e) =>
+                                              handleUpdateCavityChild(layer.id, child.id, {
+                                                vaporMu:
+                                                  e.target.value === ''
+                                                    ? null
+                                                    : Math.max(0, Number(e.target.value)),
+                                              })
+                                            }
+                                            className="w-full font-mono text-[10px] text-slate-900 bg-white border border-amber-200 rounded px-1 py-0.5"
+                                          />
+                                        </label>
+                                      </div>
                                     </div>
-                                  </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             )}
 

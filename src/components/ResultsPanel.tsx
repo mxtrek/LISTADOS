@@ -26,6 +26,7 @@ import {
   LOSCAT_CHAPTER_INDEX,
   estimateThermalPerformance,
 } from '../data/thermalReference';
+import { formatSdM, formatVaporMu } from '../data/ditecMaterials';
 import { levelLabelEs } from '../utils/matcher';
 
 interface ResultsPanelProps {
@@ -269,6 +270,9 @@ export function ResultsPanel({
           </div>
           <div className="font-mono text-[11px] text-slate-500 truncate mt-0.5">
             Rt = {thermal.rt.toFixed(2)} m²K/W
+            {thermal.sdTotalM !== undefined && thermal.sdTotalM !== null
+              ? ` · Sd ${formatSdM(thermal.sdTotalM)} m`
+              : ''}
           </div>
         </div>
 
@@ -761,10 +765,66 @@ export function ResultsPanel({
                   <span className="font-mono font-semibold">{thermal.u.toFixed(2)} W/m²K</span> ·
                   Resistencia térmica Rt ={' '}
                   <span className="font-mono font-semibold">{thermal.rt.toFixed(2)} m²K/W</span>
+                  {thermal.sdTotalM !== undefined && thermal.sdTotalM !== null && (
+                    <>
+                      {' '}
+                      · Difusión vapor Sd ={' '}
+                      <span className="font-mono font-semibold">
+                        {formatSdM(thermal.sdTotalM)} m
+                      </span>
+                    </>
+                  )}
                 </p>
                 <p className="text-slate-600 mt-0.5">{thermal.note}</p>
               </div>
             </div>
+
+            {spec.mode === 'libres' && thermal.freeLayerRows && thermal.freeLayerRows.length > 0 && (
+              <div>
+                <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800 mb-2">
+                  Propiedades higrotérmicas por capa (DITEC / ISO 10456)
+                </h3>
+                <div className="overflow-x-auto border border-slate-200 rounded">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                      <tr>
+                        <th className="text-left font-semibold px-3 py-2">Capa</th>
+                        <th className="text-right font-semibold px-2.5 py-2">e (mm)</th>
+                        <th className="text-right font-semibold px-2.5 py-2">λ / R</th>
+                        <th className="text-right font-semibold px-2.5 py-2">R (m²K/W)</th>
+                        <th className="text-right font-semibold px-2.5 py-2">μ [-]</th>
+                        <th className="text-right font-semibold px-3 py-2">Sd (m)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {thermal.freeLayerRows.map((row) => (
+                        <tr
+                          key={row.id}
+                          className={row.nested ? 'bg-amber-50/40' : 'hover:bg-slate-50/70'}
+                        >
+                          <td className="px-3 py-1.5 font-medium text-slate-800">{row.label}</td>
+                          <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-slate-700">
+                            {row.thicknessMm}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-slate-600">
+                            {row.lambdaOrR}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-slate-700">
+                            {row.rValue.toFixed(3)}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-slate-600">
+                            {formatVaporMu(row.vaporMu)}
+                          </td>
+                          <td className="px-3 py-1.5 text-right font-mono tabular-nums text-slate-700">
+                            {formatSdM(row.sdM)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             <div>
               <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800 mb-2">

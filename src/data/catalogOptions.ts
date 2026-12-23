@@ -10,6 +10,7 @@ import type {
   StudConfig,
   WallCategory,
 } from '../types/assembly';
+import { FREE_MATERIAL_MAP, getDefaultMaterialForHatch } from './ditecMaterials';
 
 const BASE_URL = import.meta.env.BASE_URL;
 
@@ -492,53 +493,93 @@ export function buildFreeLayersFromSpec(spec: AssemblySpec): FreeLayer[] {
   let seq = 1;
   const makeId = () => `fl-${Date.now().toString(36)}-${seq++}`;
 
+  const makeFromMaterial = (
+    materialId: string,
+    thicknessMm: number,
+    extra?: Partial<FreeLayer>
+  ): FreeLayer => {
+    const mat = FREE_MATERIAL_MAP[materialId] ?? getDefaultMaterialForHatch('gypsum');
+    return {
+      id: makeId(),
+      materialId: mat.id,
+      name: mat.defaultName,
+      thicknessMm,
+      hatch: mat.hatch,
+      lambdaWmK: mat.lambdaWmK,
+      thermalR: mat.thermalR ?? null,
+      vaporMu: mat.vaporMu ?? null,
+      vaporMuWet: mat.vaporMuWet ?? null,
+      vaporSdM: mat.vaporSdM ?? null,
+      ...extra,
+    };
+  };
+
+  const materialIdForBoard = (boardType: BoardType, hatchFallback: FreeLayerHatch): string => {
+    if (boardType === 'yc_st' || boardType === 'yc_acu') return 'ditec-60-yc-st';
+    if (boardType === 'yc_rf' || boardType === 'yc_er' || boardType === 'yc_xr' || boardType === 'yc_habito' || boardType === 'yc_impact' || boardType === 'yc_diamant') {
+      return 'ditec-58-yc-rf';
+    }
+    if (boardType === 'yc_rh' || boardType === 'yc_erh' || boardType === 'yc_xr_rh' || boardType === 'yc_impact_rh' || boardType === 'yc_aq') {
+      return 'ditec-59-yc-rh';
+    }
+    if (boardType === 'osb') return 'ditec-32-osb';
+    if (boardType === 'smart_panel') return 'ditec-52-smartpanel';
+    if (boardType === 'terciado') return 'ditec-46-contrachapada';
+    if (boardType === 'madera_machihembrada') return 'ditec-36-pino-insigne';
+    if (boardType === 'fc_siding') return 'ditec-49-fc-tinglado';
+    if (boardType === 'fc_permanit' || boardType === 'fc_volcanboard' || boardType === 'fc_simplisima' || boardType === 'fc_duraboard' || boardType === 'fc_superboard' || boardType === 'aquapanel_out' || boardType === 'aquapanel_in') {
+      return 'ditec-17-fibrocemento-1350';
+    }
+    if (boardType === 'ceramica') return 'ditec-04-enchape-ceramico';
+    if (boardType === 'estuco') return 'ditec-14-estuco-cemento';
+    if (boardType === 'acero_galv') return 'iso3-acero';
+    if (boardType === 'pvc_siding') return 'iso3-pvc';
+    return getDefaultMaterialForHatch(hatchFallback).id;
+  };
+
+  const materialIdForInsulation = (insType: InsulationType): string => {
+    switch (insType) {
+      case 'lana_vidrio':
+        return 'ditec-26-lana-vidrio-11';
+      case 'lana_mineral':
+      case 'lana_roca':
+        return 'ditec-28-lana-mineral-36';
+      case 'eps':
+        return 'ditec-09-eps-20';
+      case 'pir':
+        return 'iso3-pu-espuma';
+      case 'celulosa':
+        return 'ditec-02-celulosa';
+      case 'lana_pet':
+        return 'ditec-15-fibra-poliester';
+      default:
+        return 'ditec-26-lana-vidrio-11';
+    }
+  };
+
   for (const b of spec.faceABoards) {
     const meta = BOARD_MAP[b.type];
     const rawHatch = (meta?.hatchKey as FreeLayerHatch) ?? 'gypsum';
     const hatch = FREE_LAYER_HATCH_MAP[rawHatch] ? rawHatch : 'gypsum';
-    layers.push({
-      id: makeId(),
-      name: FREE_LAYER_HATCH_MAP[hatch].defaultName,
-      thicknessMm: b.thicknessMm,
-      hatch,
-      lambdaWmK: meta?.lambdaWmK ?? 0.25,
-    });
+    layers.push(makeFromMaterial(materialIdForBoard(b.type, hatch), b.thicknessMm));
   }
 
-  const coreOpt = CORE_MAP[spec.coreType];
   if (spec.coreType !== 'sin_nucleo' && spec.coreDepthMm > 0) {
     if (spec.coreType === 'hormigon' || spec.coreType === 'bloque_hormigon') {
-      layers.push({
-        id: makeId(),
-        name: FREE_LAYER_HATCH_MAP.concrete.defaultName,
-        thicknessMm: spec.coreDepthMm,
-        hatch: 'concrete',
-        lambdaWmK: coreOpt.lambdaWmK,
-      });
+      layers.push(makeFromMaterial('ditec-21-hormigon-h20', spec.coreDepthMm));
     } else if (spec.coreType === 'albanileria') {
-      layers.push({
-        id: makeId(),
-        name: FREE_LAYER_HATCH_MAP.brick.defaultName,
-        thicknessMm: spec.coreDepthMm,
-        hatch: 'brick',
-        lambdaWmK: coreOpt.lambdaWmK,
-      });
+      layers.push(makeFromMaterial('ditec-24-ladrillo-fiscal', spec.coreDepthMm));
     } else if (spec.coreType === 'panel_eps' || spec.coreType === 'panel_sip') {
       const isWool = spec.insulationType === 'lana_roca' || spec.insulationType === 'lana_mineral';
-      const hatch: FreeLayerHatch = isWool ? 'batting' : 'eps';
-      layers.push({
-        id: makeId(),
-        name: FREE_LAYER_HATCH_MAP[hatch].defaultName,
-        thicknessMm: spec.coreDepthMm,
-        hatch,
-        lambdaWmK: coreOpt.lambdaWmK,
-      });
+      layers.push(
+        makeFromMaterial(isWool ? 'ditec-28-lana-mineral-36' : 'ditec-09-eps-20', spec.coreDepthMm)
+      );
     } else if (spec.coreType === 'icf') {
       const epsSide = Math.max(20, Math.round(spec.coreDepthMm * 0.25));
       const conc = Math.max(20, spec.coreDepthMm - epsSide * 2);
-      layers.push({ id: makeId(), name: FREE_LAYER_HATCH_MAP.eps.defaultName, thicknessMm: epsSide, hatch: 'eps', lambdaWmK: 0.041 });
-      layers.push({ id: makeId(), name: FREE_LAYER_HATCH_MAP.concrete.defaultName, thicknessMm: conc, hatch: 'concrete', lambdaWmK: 1.63 });
-      layers.push({ id: makeId(), name: FREE_LAYER_HATCH_MAP.eps.defaultName, thicknessMm: epsSide, hatch: 'eps', lambdaWmK: 0.041 });
+      layers.push(makeFromMaterial('ditec-09-eps-20', epsSide));
+      layers.push(makeFromMaterial('ditec-21-hormigon-h20', conc));
+      layers.push(makeFromMaterial('ditec-09-eps-20', epsSide));
     } else {
       const effectiveDepthMm =
         spec.studConfig === 'doble'
@@ -552,64 +593,41 @@ export function buildFreeLayersFromSpec(spec: AssemblySpec): FreeLayer[] {
       const hasIns = spec.insulationType !== 'ninguna' && insThicknessMm > 0;
       const fitsInCavity = hasIns && insThicknessMm <= effectiveDepthMm;
 
-      let insLayer: FreeLayer | null = null;
-      if (hasIns) {
-        const insOpt = INSULATION_MAP[spec.insulationType];
-        const isFoam = spec.insulationType === 'eps' || spec.insulationType === 'pir';
-        const insHatch: FreeLayerHatch = isFoam ? 'eps' : 'batting';
-        insLayer = {
-          id: makeId(),
-          name: FREE_LAYER_HATCH_MAP[insHatch].defaultName,
-          thicknessMm: insThicknessMm,
-          hatch: insHatch,
-          lambdaWmK: insOpt.lambdaWmK,
-        };
-      }
+      const insLayer = hasIns
+        ? makeFromMaterial(materialIdForInsulation(spec.insulationType), insThicknessMm)
+        : null;
 
-      const coreHatch: FreeLayerHatch = spec.coreType === 'acero' ? 'steel_stud' : 'wood_stud';
-      layers.push({
-        id: makeId(),
-        name: FREE_LAYER_HATCH_MAP[coreHatch].defaultName,
-        thicknessMm: effectiveDepthMm,
-        hatch: coreHatch,
-        lambdaWmK: coreOpt.lambdaWmK,
-        allowCavity: true,
-        children: fitsInCavity && insLayer ? [insLayer] : [],
-      });
+      layers.push(
+        makeFromMaterial(
+          spec.coreType === 'acero' ? 'struct-steel-stud' : 'struct-wood-stud',
+          effectiveDepthMm,
+          {
+            allowCavity: true,
+            children: fitsInCavity && insLayer ? [insLayer] : [],
+          }
+        )
+      );
 
       if (insLayer && !fitsInCavity) {
         layers.push(insLayer);
       }
     }
   } else if (spec.insulationType !== 'ninguna' && spec.insulationThicknessMm > 0) {
-    const insOpt = INSULATION_MAP[spec.insulationType];
-    const isFoam = spec.insulationType === 'eps' || spec.insulationType === 'pir';
-    const insHatch: FreeLayerHatch = isFoam ? 'eps' : 'batting';
-    layers.push({
-      id: makeId(),
-      name: FREE_LAYER_HATCH_MAP[insHatch].defaultName,
-      thicknessMm: spec.insulationThicknessMm,
-      hatch: insHatch,
-      lambdaWmK: insOpt.lambdaWmK,
-    });
+    layers.push(
+      makeFromMaterial(materialIdForInsulation(spec.insulationType), spec.insulationThicknessMm)
+    );
   }
 
   for (const b of spec.faceBBoards) {
     const meta = BOARD_MAP[b.type];
     const rawHatch = (meta?.hatchKey as FreeLayerHatch) ?? 'gypsum';
     const hatch = FREE_LAYER_HATCH_MAP[rawHatch] ? rawHatch : 'gypsum';
-    layers.push({
-      id: makeId(),
-      name: FREE_LAYER_HATCH_MAP[hatch].defaultName,
-      thicknessMm: b.thicknessMm,
-      hatch,
-      lambdaWmK: meta?.lambdaWmK ?? 0.25,
-    });
+    layers.push(makeFromMaterial(materialIdForBoard(b.type, hatch), b.thicknessMm));
   }
 
   if (spec.eifsThicknessMm && spec.eifsThicknessMm > 0) {
-    layers.push({ id: makeId(), name: FREE_LAYER_HATCH_MAP.eps.defaultName, thicknessMm: spec.eifsThicknessMm, hatch: 'eps', lambdaWmK: 0.041 });
-    layers.push({ id: makeId(), name: FREE_LAYER_HATCH_MAP.cement.defaultName, thicknessMm: 5, hatch: 'cement', lambdaWmK: 0.7 });
+    layers.push(makeFromMaterial('ditec-09-eps-20', spec.eifsThicknessMm));
+    layers.push(makeFromMaterial('ditec-13-estuco-eifs', 5));
   }
 
   return layers;

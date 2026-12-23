@@ -90,12 +90,19 @@ export type FreeLayerHatch =
   | 'air'
   | 'metal';
 
+export type VaporValue = number | 'inf' | null;
+
 export interface FreeLayer {
   id: string;
   name: string;
   thicknessMm: number;
   hatch: FreeLayerHatch;
+  materialId?: string;
   lambdaWmK?: number | null;
+  thermalR?: number | null;
+  vaporMu?: VaporValue;
+  vaporMuWet?: VaporValue;
+  vaporSdM?: number | null;
   allowCavity?: boolean;
   children?: FreeLayer[];
 }
