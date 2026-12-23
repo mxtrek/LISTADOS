@@ -1,8 +1,11 @@
 import type {
+  AssemblyMode,
   AssemblySpec,
   BoardFamily,
   BoardType,
   CoreType,
+  FreeLayer,
+  FreeLayerHatch,
   InsulationType,
   StudConfig,
   WallCategory,
@@ -343,7 +346,278 @@ export const PRESET_ASSEMBLIES: { label: string; spec: AssemblySpec }[] = [
   },
 ];
 
+export interface FreeLayerHatchOption {
+  value: FreeLayerHatch;
+  label: string;
+  defaultName: string;
+  defaultThicknessMm: number;
+  lambdaWmK: number | null;
+  stroke: string;
+  typicalThicknessesMm?: number[];
+}
+
+export const FREE_LAYER_HATCH_OPTIONS: FreeLayerHatchOption[] = [
+  { value: 'gypsum', label: 'Yeso-cartón ST', defaultName: 'Yeso-cartón ST', defaultThicknessMm: 10, lambdaWmK: 0.25, stroke: '#64748b' },
+  { value: 'gypsum_rf', label: 'Yeso-cartón RF (fuego)', defaultName: 'Yeso-cartón RF', defaultThicknessMm: 15, lambdaWmK: 0.25, stroke: '#b45309' },
+  { value: 'gypsum_rh', label: 'Yeso-cartón RH (humedad)', defaultName: 'Yeso-cartón RH', defaultThicknessMm: 12.5, lambdaWmK: 0.25, stroke: '#0f766e' },
+  { value: 'cement', label: 'Fibrocemento / Estuco / Mortero', defaultName: 'Fibrocemento', defaultThicknessMm: 8, lambdaWmK: 0.35, stroke: '#475569' },
+  { value: 'silicate', label: 'Fibrosilicato / Placa mineral', defaultName: 'Fibrosilicato', defaultThicknessMm: 10, lambdaWmK: 0.22, stroke: '#334155' },
+  { value: 'wood', label: 'Madera / OSB / Terciado', defaultName: 'OSB / Terciado', defaultThicknessMm: 11.1, lambdaWmK: 0.13, stroke: '#92400e' },
+  { value: 'ceramic', label: 'Cerámica / Porcelanato', defaultName: 'Revestimiento cerámico', defaultThicknessMm: 8, lambdaWmK: 1.0, stroke: '#475569' },
+  { value: 'concrete', label: 'Hormigón armado (AR-CONC)', defaultName: 'Hormigón armado', defaultThicknessMm: 150, lambdaWmK: 1.63, stroke: '#334155' },
+  { value: 'brick', label: 'Albañilería / Ladrillo', defaultName: 'Albañilería', defaultThicknessMm: 140, lambdaWmK: 0.72, stroke: '#7c2d12', typicalThicknessesMm: [90, 140, 154, 190] },
+  { value: 'batting', label: 'Aislación lana (Batting)', defaultName: 'Lana mineral', defaultThicknessMm: 50, lambdaWmK: 0.042, stroke: '#b45309' },
+  { value: 'eps', label: 'Aislación EPS / PIR / XPS', defaultName: 'EPS / Poliestireno', defaultThicknessMm: 50, lambdaWmK: 0.041, stroke: '#0284c7' },
+  { value: 'steel_stud', label: 'Estructura acero C + cavidad', defaultName: 'Montante acero C', defaultThicknessMm: 90, lambdaWmK: 0.5, stroke: '#475569', typicalThicknessesMm: [38, 40, 60, 75, 90, 100, 150] },
+  { value: 'wood_stud', label: 'Estructura madera + cavidad', defaultName: 'Pie derecho madera', defaultThicknessMm: 90, lambdaWmK: 0.13, stroke: '#92400e', typicalThicknessesMm: [45, 65, 70, 90, 94, 114, 140] },
+  { value: 'air', label: 'Cámara de aire', defaultName: 'Cámara de aire', defaultThicknessMm: 20, lambdaWmK: null, stroke: '#94a3b8' },
+  { value: 'metal', label: 'Metal / Acero / Plancha', defaultName: 'Plancha metálica', defaultThicknessMm: 2, lambdaWmK: 50, stroke: '#334155' },
+];
+
+export const FREE_LAYER_HATCH_MAP: Record<FreeLayerHatch, FreeLayerHatchOption> =
+  Object.fromEntries(FREE_LAYER_HATCH_OPTIONS.map((o) => [o.value, o])) as Record<
+    FreeLayerHatch,
+    FreeLayerHatchOption
+  >;
+
+export function isCavityHatch(hatch: FreeLayerHatch): boolean {
+  return hatch === 'steel_stud' || hatch === 'wood_stud' || hatch === 'air';
+}
+
+export function isInsulationHatch(hatch: FreeLayerHatch): boolean {
+  return hatch === 'batting' || hatch === 'eps';
+}
+
+export function getCavityUsedMm(layer: FreeLayer): number {
+  const sum = (layer.children ?? []).reduce((s, c) => s + Math.max(0, Number(c.thicknessMm) || 0), 0);
+  return Math.round(sum * 10) / 10;
+}
+
+export function cloneFreeLayer(layer: FreeLayer, regenerateIds = false): FreeLayer {
+  const makeId = () => `fl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  return {
+    ...layer,
+    id: regenerateIds ? makeId() : layer.id,
+    children: layer.children?.map((c) => cloneFreeLayer(c, regenerateIds)),
+  };
+}
+
+export interface FreeLayerRef {
+  id: string;
+  parentCavityId: string | null;
+}
+
+export interface CavityDropCheck {
+  status: 'valid' | 'invalid-type' | 'invalid-fit';
+  message: string;
+}
+
+export function findFreeLayerByRef(
+  layers: FreeLayer[],
+  ref: FreeLayerRef | null
+): FreeLayer | null {
+  if (!ref) return null;
+  if (ref.parentCavityId === null) {
+    return layers.find((l) => l.id === ref.id) ?? null;
+  }
+  const parent = layers.find((l) => l.id === ref.parentCavityId);
+  return parent?.children?.find((c) => c.id === ref.id) ?? null;
+}
+
+export function removeFreeLayerByRef(
+  layers: FreeLayer[],
+  ref: FreeLayerRef
+): { next: FreeLayer[]; removed: FreeLayer | null } {
+  let removed: FreeLayer | null = null;
+  if (ref.parentCavityId === null) {
+    const next = layers.filter((l) => {
+      if (l.id === ref.id) {
+        removed = l;
+        return false;
+      }
+      return true;
+    });
+    return { next, removed };
+  }
+  const next = layers.map((l) => {
+    if (l.id !== ref.parentCavityId) return l;
+    const children = (l.children ?? []).filter((c) => {
+      if (c.id === ref.id) {
+        removed = c;
+        return false;
+      }
+      return true;
+    });
+    return { ...l, children };
+  });
+  return { next, removed };
+}
+
+export function checkCavityDrop(
+  layers: FreeLayer[],
+  cavity: FreeLayer,
+  ref: FreeLayerRef | null
+): CavityDropCheck {
+  const dragged = findFreeLayerByRef(layers, ref);
+  if (!dragged || dragged.id === cavity.id) {
+    return { status: 'invalid-type', message: 'Arrastra una capa aislante aquí' };
+  }
+  if (!isInsulationHatch(dragged.hatch)) {
+    return {
+      status: 'invalid-type',
+      message: 'Solo aislante — no se puede dejar en la cavidad',
+    };
+  }
+  const usedExclSelf = (cavity.children ?? []).reduce(
+    (s, c) => (c.id === dragged.id ? s : s + Math.max(0, Number(c.thicknessMm) || 0)),
+    0
+  );
+  const remaining = Math.round((cavity.thicknessMm - usedExclSelf) * 10) / 10;
+  if (dragged.thicknessMm > remaining) {
+    return {
+      status: 'invalid-fit',
+      message: `No cabe (${dragged.thicknessMm} mm > ${Math.max(0, remaining)} mm libres)`,
+    };
+  }
+  const after = Math.round((remaining - dragged.thicknessMm) * 10) / 10;
+  return {
+    status: 'valid',
+    message: `Soltar en cavidad (${after} mm libres después)`,
+  };
+}
+
+
+export function buildFreeLayersFromSpec(spec: AssemblySpec): FreeLayer[] {
+  const layers: FreeLayer[] = [];
+  let seq = 1;
+  const makeId = () => `fl-${Date.now().toString(36)}-${seq++}`;
+
+  for (const b of spec.faceABoards) {
+    const meta = BOARD_MAP[b.type];
+    const rawHatch = (meta?.hatchKey as FreeLayerHatch) ?? 'gypsum';
+    const hatch = FREE_LAYER_HATCH_MAP[rawHatch] ? rawHatch : 'gypsum';
+    layers.push({
+      id: makeId(),
+      name: FREE_LAYER_HATCH_MAP[hatch].defaultName,
+      thicknessMm: b.thicknessMm,
+      hatch,
+      lambdaWmK: meta?.lambdaWmK ?? 0.25,
+    });
+  }
+
+  const coreOpt = CORE_MAP[spec.coreType];
+  if (spec.coreType !== 'sin_nucleo' && spec.coreDepthMm > 0) {
+    if (spec.coreType === 'hormigon' || spec.coreType === 'bloque_hormigon') {
+      layers.push({
+        id: makeId(),
+        name: FREE_LAYER_HATCH_MAP.concrete.defaultName,
+        thicknessMm: spec.coreDepthMm,
+        hatch: 'concrete',
+        lambdaWmK: coreOpt.lambdaWmK,
+      });
+    } else if (spec.coreType === 'albanileria') {
+      layers.push({
+        id: makeId(),
+        name: FREE_LAYER_HATCH_MAP.brick.defaultName,
+        thicknessMm: spec.coreDepthMm,
+        hatch: 'brick',
+        lambdaWmK: coreOpt.lambdaWmK,
+      });
+    } else if (spec.coreType === 'panel_eps' || spec.coreType === 'panel_sip') {
+      const isWool = spec.insulationType === 'lana_roca' || spec.insulationType === 'lana_mineral';
+      const hatch: FreeLayerHatch = isWool ? 'batting' : 'eps';
+      layers.push({
+        id: makeId(),
+        name: FREE_LAYER_HATCH_MAP[hatch].defaultName,
+        thicknessMm: spec.coreDepthMm,
+        hatch,
+        lambdaWmK: coreOpt.lambdaWmK,
+      });
+    } else if (spec.coreType === 'icf') {
+      const epsSide = Math.max(20, Math.round(spec.coreDepthMm * 0.25));
+      const conc = Math.max(20, spec.coreDepthMm - epsSide * 2);
+      layers.push({ id: makeId(), name: FREE_LAYER_HATCH_MAP.eps.defaultName, thicknessMm: epsSide, hatch: 'eps', lambdaWmK: 0.041 });
+      layers.push({ id: makeId(), name: FREE_LAYER_HATCH_MAP.concrete.defaultName, thicknessMm: conc, hatch: 'concrete', lambdaWmK: 1.63 });
+      layers.push({ id: makeId(), name: FREE_LAYER_HATCH_MAP.eps.defaultName, thicknessMm: epsSide, hatch: 'eps', lambdaWmK: 0.041 });
+    } else {
+      const effectiveDepthMm =
+        spec.studConfig === 'doble'
+          ? spec.coreDepthMm * 2 + 10
+          : spec.studConfig === 'zigzag'
+          ? Math.round(spec.coreDepthMm * 1.5)
+          : spec.coreDepthMm;
+      const insThicknessMm = spec.doubleInsulation
+        ? spec.insulationThicknessMm * 2
+        : spec.insulationThicknessMm;
+      const hasIns = spec.insulationType !== 'ninguna' && insThicknessMm > 0;
+      const fitsInCavity = hasIns && insThicknessMm <= effectiveDepthMm;
+
+      let insLayer: FreeLayer | null = null;
+      if (hasIns) {
+        const insOpt = INSULATION_MAP[spec.insulationType];
+        const isFoam = spec.insulationType === 'eps' || spec.insulationType === 'pir';
+        const insHatch: FreeLayerHatch = isFoam ? 'eps' : 'batting';
+        insLayer = {
+          id: makeId(),
+          name: FREE_LAYER_HATCH_MAP[insHatch].defaultName,
+          thicknessMm: insThicknessMm,
+          hatch: insHatch,
+          lambdaWmK: insOpt.lambdaWmK,
+        };
+      }
+
+      const coreHatch: FreeLayerHatch = spec.coreType === 'acero' ? 'steel_stud' : 'wood_stud';
+      layers.push({
+        id: makeId(),
+        name: FREE_LAYER_HATCH_MAP[coreHatch].defaultName,
+        thicknessMm: effectiveDepthMm,
+        hatch: coreHatch,
+        lambdaWmK: coreOpt.lambdaWmK,
+        allowCavity: true,
+        children: fitsInCavity && insLayer ? [insLayer] : [],
+      });
+
+      if (insLayer && !fitsInCavity) {
+        layers.push(insLayer);
+      }
+    }
+  } else if (spec.insulationType !== 'ninguna' && spec.insulationThicknessMm > 0) {
+    const insOpt = INSULATION_MAP[spec.insulationType];
+    const isFoam = spec.insulationType === 'eps' || spec.insulationType === 'pir';
+    const insHatch: FreeLayerHatch = isFoam ? 'eps' : 'batting';
+    layers.push({
+      id: makeId(),
+      name: FREE_LAYER_HATCH_MAP[insHatch].defaultName,
+      thicknessMm: spec.insulationThicknessMm,
+      hatch: insHatch,
+      lambdaWmK: insOpt.lambdaWmK,
+    });
+  }
+
+  for (const b of spec.faceBBoards) {
+    const meta = BOARD_MAP[b.type];
+    const rawHatch = (meta?.hatchKey as FreeLayerHatch) ?? 'gypsum';
+    const hatch = FREE_LAYER_HATCH_MAP[rawHatch] ? rawHatch : 'gypsum';
+    layers.push({
+      id: makeId(),
+      name: FREE_LAYER_HATCH_MAP[hatch].defaultName,
+      thicknessMm: b.thicknessMm,
+      hatch,
+      lambdaWmK: meta?.lambdaWmK ?? 0.25,
+    });
+  }
+
+  if (spec.eifsThicknessMm && spec.eifsThicknessMm > 0) {
+    layers.push({ id: makeId(), name: FREE_LAYER_HATCH_MAP.eps.defaultName, thicknessMm: spec.eifsThicknessMm, hatch: 'eps', lambdaWmK: 0.041 });
+    layers.push({ id: makeId(), name: FREE_LAYER_HATCH_MAP.cement.defaultName, thicknessMm: 5, hatch: 'cement', lambdaWmK: 0.7 });
+  }
+
+  return layers;
+}
+
 export function computeTotalThicknessMm(spec: {
+  mode?: AssemblyMode;
+  freeLayers?: { thicknessMm: number }[];
   coreType: CoreType;
   coreDepthMm: number;
   studConfig: StudConfig;
@@ -351,6 +625,10 @@ export function computeTotalThicknessMm(spec: {
   faceBBoards: { thicknessMm: number }[];
   eifsThicknessMm?: number;
 }): number {
+  if (spec.mode === 'libres') {
+    const sum = (spec.freeLayers ?? []).reduce((s, l) => s + Math.max(0, Number(l.thicknessMm) || 0), 0);
+    return Math.round(sum * 10) / 10;
+  }
   const faceA = spec.faceABoards.reduce((s, b) => s + b.thicknessMm, 0);
   const faceB = spec.faceBBoards.reduce((s, b) => s + b.thicknessMm, 0);
   const coreMultiplier = spec.studConfig === 'doble' ? 2 : spec.studConfig === 'zigzag' ? 1.5 : 1;

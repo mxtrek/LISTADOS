@@ -13,7 +13,7 @@ import type {
   FireSolution,
   SavedAssembly,
 } from './types/assembly';
-import { LOGO_PATH, PRESET_ASSEMBLIES } from './data/catalogOptions';
+import { LOGO_PATH, PRESET_ASSEMBLIES, cloneFreeLayer } from './data/catalogOptions';
 import { FIRE_SOLUTIONS } from './data/fireSolutions';
 import { ACOUSTIC_SOLUTIONS } from './data/acousticSolutions';
 import { matchAcousticSolutions, matchFireSolutions } from './utils/matcher';
@@ -85,6 +85,7 @@ export default function App() {
         id: newId,
         faceABoards: spec.faceABoards.map((b) => ({ ...b })),
         faceBBoards: spec.faceBBoards.map((b) => ({ ...b })),
+        freeLayers: spec.freeLayers?.map((l) => cloneFreeLayer(l)),
       },
       savedAt: new Date().toISOString(),
       topFireCode: topFire?.solution.code,
@@ -151,6 +152,7 @@ export default function App() {
       ...savedSpec,
       faceABoards: savedSpec.faceABoards.map((b) => ({ ...b })),
       faceBBoards: savedSpec.faceBBoards.map((b) => ({ ...b })),
+      freeLayers: savedSpec.freeLayers?.map((l) => cloneFreeLayer(l)),
     });
     setView('configurador');
     scrollPanesToTop();
@@ -168,6 +170,7 @@ export default function App() {
         name: `${savedSpec.name} (copia)`,
         faceABoards: savedSpec.faceABoards.map((b) => ({ ...b })),
         faceBBoards: savedSpec.faceBBoards.map((b) => ({ ...b })),
+        freeLayers: savedSpec.freeLayers?.map((l) => cloneFreeLayer(l, true)),
       },
       savedAt: new Date().toISOString(),
     };
@@ -305,7 +308,12 @@ export default function App() {
               ref={rightPaneRef}
               className="space-y-4 min-w-0 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll print:overflow-visible print:h-auto print:py-0"
             >
-              <SectionDiagram spec={spec} />
+              <SectionDiagram
+                spec={spec}
+                onFreeLayersChange={(nextLayers) =>
+                  setSpec((prev) => ({ ...prev, mode: 'libres', freeLayers: nextLayers }))
+                }
+              />
               <ResultsPanel
                 spec={spec}
                 fireResults={fireResults}

@@ -283,8 +283,9 @@ export function ResultsPanel({
             <span className="font-mono text-[11px] text-slate-500">mm</span>
           </div>
           <div className="text-[11px] text-slate-500 truncate mt-0.5">
-            {spec.faceABoards.length}+{spec.faceBBoards.length} placas
-            {spec.eifsThicknessMm ? ` · EIFS ${spec.eifsThicknessMm}` : ''}
+            {spec.mode === 'libres'
+              ? `${(spec.freeLayers ?? []).length} ${(spec.freeLayers ?? []).length === 1 ? 'capa libre' : 'capas libres'}`
+              : `${spec.faceABoards.length}+${spec.faceBBoards.length} placas${spec.eifsThicknessMm ? ` · EIFS ${spec.eifsThicknessMm}` : ''}`}
           </div>
         </div>
       </div>
@@ -346,6 +347,15 @@ export function ResultsPanel({
             </button>
           </div>
         </div>
+
+        {spec.mode === 'libres' && tab !== 'termico' && (
+          <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+            <Info className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span>
+              En <strong>Capas libres</strong> el cálculo <strong>Térmico (NCh853)</strong> usa las capas que definiste. La comparación con LOCF/LOSCAA refleja el último detalle en <strong>Materiales listados</strong>.
+            </span>
+          </div>
+        )}
 
         {/* Filters bar */}
         {tab !== 'termico' && (

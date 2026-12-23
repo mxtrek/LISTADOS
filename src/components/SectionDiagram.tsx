@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   Check,
   ChevronDown,
@@ -10,16 +10,24 @@ import {
   RotateCcw,
   SlidersHorizontal,
 } from 'lucide-react';
-import type { AssemblySpec, BoardLayer } from '../types/assembly';
+import type { AssemblySpec, BoardLayer, FreeLayer, FreeLayerHatch } from '../types/assembly';
 import {
   BOARD_MAP,
   CORE_MAP,
+  FREE_LAYER_HATCH_MAP,
   INSULATION_MAP,
+  checkCavityDrop,
   computeTotalThicknessMm,
+  findFreeLayerByRef,
+  isCavityHatch,
+  removeFreeLayerByRef,
+  type CavityDropCheck,
+  type FreeLayerRef,
 } from '../data/catalogOptions';
 
 interface SectionDiagramProps {
   spec: AssemblySpec;
+  onFreeLayersChange?: (next: FreeLayer[]) => void;
 }
 
 function getHatchUrl(hatchKey: string): { fill: string; stroke: string } {
@@ -64,7 +72,7 @@ function coreVisualWidth(
   return Math.max(66, Math.min(210, effectiveMm * 1.25));
 }
 
-export function SectionDiagram({ spec }: SectionDiagramProps) {
+export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [showHatchOptions, setShowHatchOptions] = useState(false);
@@ -73,6 +81,15 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
   const [coreHatchScale, setCoreHatchScale] = useState(1);
   const [boardHatchScale, setBoardHatchScale] = useState(1);
   const [verticalScale, setVerticalScale] = useState(1);
+  const [hoveredRef, setHoveredRef] = useState<FreeLayerRef | null>(null);
+  const [svgDrag, setSvgDrag] = useState<{
+    ref: FreeLayerRef;
+    startClientX: number;
+    startClientY: number;
+    pointerX: number;
+    pointerY: number;
+    active: boolean;
+  } | null>(null);
   const hasCustomHatchScale =
     insulationHatchScale !== 1 || coreHatchScale !== 1 || boardHatchScale !== 1;
 
@@ -80,6 +97,17 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
   const coreOpt = CORE_MAP[spec.coreType];
   const insOpt = INSULATION_MAP[spec.insulationType];
   const eifsMm = spec.eifsThicknessMm ?? 0;
+
+  const isFreeMode = spec.mode === 'libres';
+  const freeLayers: FreeLayer[] = isFreeMode ? spec.freeLayers ?? [] : [];
+  const freeLayerVisualWidth = (mm: number, hatch: FreeLayerHatch): number => {
+    const safeMm = Math.max(0, Number(mm) || 0);
+    if (safeMm === 0) return 0;
+    if (hatch === 'metal') return Math.max(6, Math.min(48, safeMm * 2.2));
+    return Math.max(12, Math.min(180, safeMm * 1.15));
+  };
+  const freeWidths = freeLayers.map((l) => freeLayerVisualWidth(l.thicknessMm, l.hatch));
+  const freeTotalPx = freeWidths.reduce((s, w) => s + w, 0);
 
   const faceAWidths = spec.faceABoards.map((b) => boardVisualWidth(b.thicknessMm));
   const faceBWidths = spec.faceBBoards.map((b) => boardVisualWidth(b.thicknessMm));
@@ -89,24 +117,30 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
   const eifsPx = eifsMm > 0 ? Math.max(24, Math.min(72, eifsMm * 0.72)) : 0;
   const eifsFinishPx = eifsMm > 0 ? 7 : 0;
 
-  const totalWallPx = faceATotalPx + corePx + faceBTotalPx + eifsPx + eifsFinishPx;
+  const totalWallPx = isFreeMode
+    ? Math.max(40, freeTotalPx)
+    : faceATotalPx + corePx + faceBTotalPx + eifsPx + eifsFinishPx;
   const wallHeight = Math.round(176 * verticalScale);
-  const vbWidth = 720;
+  const vbWidth = isFreeMode ? Math.max(720, totalWallPx + 310) : 720;
   const startX = (vbWidth - totalWallPx) / 2;
-  const wallTopY = 76;
+
+  const freeLeftCount = Math.ceil(freeLayers.length / 2);
+  const freeRightCount = Math.floor(freeLayers.length / 2);
+  const freeTopRows = Math.max(freeLeftCount, freeRightCount);
+  const wallTopY = isFreeMode ? Math.max(76, 36 + freeTopRows * 14) : 76;
   const wallBottomY = wallTopY + wallHeight;
   const vbHeight = wallBottomY + 82;
 
   const coreStartX = startX + faceATotalPx;
   const faceBStartX = coreStartX + corePx;
   const eifsStartX = faceBStartX + faceBTotalPx;
-  const endX = eifsStartX + eifsPx + eifsFinishPx;
+  const endX = isFreeMode ? startX + totalWallPx : eifsStartX + eifsPx + eifsFinishPx;
 
   // Architectural zig-zag break line geometry (top & bottom)
   const breakOverhang = 18;
   const breakPeakH = 11;
-  const breakHalfW = Math.min(13, Math.max(8, corePx * 0.2));
-  const breakMidX = coreStartX + corePx / 2;
+  const breakHalfW = Math.min(13, Math.max(8, (isFreeMode ? totalWallPx : corePx) * 0.2));
+  const breakMidX = isFreeMode ? startX + totalWallPx / 2 : coreStartX + corePx / 2;
   const coreY = wallTopY - breakPeakH - 2;
   const coreH = wallHeight + (breakPeakH + 2) * 2;
 
@@ -149,10 +183,211 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
         ) / 10
       : spec.coreDepthMm;
 
+  const canDragInDiagram = isFreeMode && freeLayers.length > 0 && Boolean(onFreeLayersChange);
+
+  const freeLayerRects = (() => {
+    let cursorX = startX;
+    return freeLayers.map((layer, idx) => {
+      const w = freeWidths[idx];
+      const x = cursorX;
+      cursorX += w;
+      return { layer, idx, x, x2: x + w, mid: x + w / 2, w };
+    });
+  })();
+
+  const getCavityKidRects = (cavLayer: FreeLayer, cx: number, cw: number) => {
+    const kids = cavLayer.children ?? [];
+    if (kids.length === 0) return [];
+    const innerPad = 1.5;
+    const availW = Math.max(0, cw - innerPad * 2);
+    const cavMm = Math.max(cavLayer.thicknessMm, 1);
+    let kidCursor = cx + innerPad;
+    const result: { kid: FreeLayer; x: number; w: number }[] = [];
+    for (const kid of kids) {
+      const rawKidW = (Math.max(0, kid.thicknessMm) / cavMm) * availW;
+      const remainingPx = Math.max(0, cx + cw - innerPad - kidCursor);
+      const kidW = Math.min(rawKidW, remainingPx);
+      if (kidW <= 0.5) continue;
+      result.push({ kid, x: kidCursor, w: kidW });
+      kidCursor += kidW;
+    }
+    return result;
+  };
+
+  type SvgDropTarget =
+    | { kind: 'slot'; layerId: string; position: 'before' | 'after'; lineX: number }
+    | { kind: 'cavity'; cavityId: string; x: number; w: number; check: CavityDropCheck }
+    | null;
+
+  const resolveSvgDropTarget = (ref: FreeLayerRef, pointerX: number): SvgDropTarget => {
+    const visibleRects = freeLayerRects.filter((r) => r.w > 0);
+    if (visibleRects.length === 0) return null;
+
+    const first = visibleRects[0];
+    const last = visibleRects[visibleRects.length - 1];
+    if (pointerX <= first.x) {
+      return ref.id === first.layer.id
+        ? null
+        : { kind: 'slot', layerId: first.layer.id, position: 'before', lineX: first.x };
+    }
+    if (pointerX >= last.x2) {
+      return ref.id === last.layer.id
+        ? null
+        : { kind: 'slot', layerId: last.layer.id, position: 'after', lineX: last.x2 };
+    }
+
+    for (const rect of visibleRects) {
+      if (pointerX >= rect.x && pointerX <= rect.x2) {
+        if (rect.layer.id === ref.id) return null;
+
+        if (isCavityHatch(rect.layer.hatch)) {
+          const edgeW = Math.min(12, rect.w * 0.2);
+          if (pointerX < rect.x + edgeW) {
+            return { kind: 'slot', layerId: rect.layer.id, position: 'before', lineX: rect.x };
+          }
+          if (pointerX > rect.x2 - edgeW) {
+            return { kind: 'slot', layerId: rect.layer.id, position: 'after', lineX: rect.x2 };
+          }
+          if (ref.parentCavityId === rect.layer.id) {
+            return null;
+          }
+          return {
+            kind: 'cavity',
+            cavityId: rect.layer.id,
+            x: rect.x,
+            w: rect.w,
+            check: checkCavityDrop(freeLayers, rect.layer, ref),
+          };
+        }
+
+        const pos = pointerX < rect.mid ? 'before' : 'after';
+        return {
+          kind: 'slot',
+          layerId: rect.layer.id,
+          position: pos,
+          lineX: pos === 'before' ? rect.x : rect.x2,
+        };
+      }
+    }
+
+    return null;
+  };
+
+  const getSvgPoint = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return null;
+    const pt = svg.createSVGPoint();
+    pt.x = clientX;
+    pt.y = clientY;
+    const transformed = pt.matrixTransform(ctm.inverse());
+    return { x: transformed.x, y: transformed.y };
+  };
+
+  const handleLayerPointerDown = (e: ReactPointerEvent, ref: FreeLayerRef) => {
+    if (!canDragInDiagram) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const pt = getSvgPoint(e.clientX, e.clientY);
+    if (!pt) return;
+    e.stopPropagation();
+    e.preventDefault();
+    try {
+      svgRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+    setSvgDrag({
+      ref,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      pointerX: pt.x,
+      pointerY: pt.y,
+      active: false,
+    });
+  };
+
+  const handleSvgPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (!svgDrag) return;
+    const pt = getSvgPoint(e.clientX, e.clientY);
+    if (!pt) return;
+    const moved = Math.hypot(e.clientX - svgDrag.startClientX, e.clientY - svgDrag.startClientY);
+    setSvgDrag((prev) =>
+      prev
+        ? {
+            ...prev,
+            pointerX: pt.x,
+            pointerY: pt.y,
+            active: prev.active || moved > 4,
+          }
+        : null
+    );
+  };
+
+  const handleSvgPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (!svgDrag) return;
+    try {
+      svgRef.current?.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore release errors
+    }
+    if (svgDrag.active && onFreeLayersChange) {
+      const target = resolveSvgDropTarget(svgDrag.ref, svgDrag.pointerX);
+      if (target?.kind === 'slot') {
+        const { next: withoutDragged, removed } = removeFreeLayerByRef(freeLayers, svgDrag.ref);
+        if (removed) {
+          const targetIdx = withoutDragged.findIndex((l) => l.id === target.layerId);
+          if (targetIdx !== -1) {
+            const insertIdx = target.position === 'before' ? targetIdx : targetIdx + 1;
+            const finalLayers = [...withoutDragged];
+            finalLayers.splice(insertIdx, 0, removed);
+            onFreeLayersChange(finalLayers);
+          }
+        }
+      } else if (target?.kind === 'cavity' && target.check.status === 'valid') {
+        if (svgDrag.ref.parentCavityId !== target.cavityId) {
+          const { next: withoutDragged, removed } = removeFreeLayerByRef(freeLayers, svgDrag.ref);
+          if (removed) {
+            const finalLayers = withoutDragged.map((l) =>
+              l.id === target.cavityId
+                ? { ...l, allowCavity: true, children: [...(l.children ?? []), removed] }
+                : l
+            );
+            onFreeLayersChange(finalLayers);
+          }
+        }
+      }
+    }
+    setSvgDrag(null);
+  };
+
+  const handleSvgPointerCancel = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (!svgDrag) return;
+    try {
+      svgRef.current?.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore release errors
+    }
+    setSvgDrag(null);
+  };
+
+  const activeSvgDropTarget: SvgDropTarget =
+    svgDrag && svgDrag.active ? resolveSvgDropTarget(svgDrag.ref, svgDrag.pointerX) : null;
+  const activeDraggedLayer =
+    svgDrag && svgDrag.active ? findFreeLayerByRef(freeLayers, svgDrag.ref) : null;
+
+  const cloneCleanSvg = () => {
+    if (!svgRef.current) return null;
+    const cloned = svgRef.current.cloneNode(true) as SVGSVGElement;
+    cloned.querySelectorAll('[data-ui-only="true"]').forEach((node) => node.remove());
+    return cloned;
+  };
+
   const handleDownloadSvg = () => {
-    if (!svgRef.current) return;
+    const cloned = cloneCleanSvg();
+    if (!cloned) return;
     const serializer = new XMLSerializer();
-    const source = serializer.serializeToString(svgRef.current);
+    const source = serializer.serializeToString(cloned);
     const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${source}`], {
       type: 'image/svg+xml;charset=utf-8',
     });
@@ -167,10 +402,9 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
   };
 
   const handleCopyImage = async () => {
-    if (!svgRef.current) return;
-    const svgEl = svgRef.current;
+    const cloned = cloneCleanSvg();
+    if (!cloned) return;
     const serializer = new XMLSerializer();
-    const cloned = svgEl.cloneNode(true) as SVGSVGElement;
     cloned.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     cloned.setAttribute('width', String(vbWidth * 2));
     cloned.setAttribute('height', String(vbHeight * 2));
@@ -431,14 +665,65 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
       const rebarYs = Array.from({ length: rebarCount }, (_, idx) =>
         rebarStart + ((rebarEnd - rebarStart) * idx) / Math.max(1, rebarCount - 1)
       );
+      const rxLeft = coreStartX + 12;
+      const rxRight = coreStartX + corePx - 12;
       return (
         <g>
           <rect x={coreStartX} y={coreY} width={corePx} height={coreH} fill="url(#hatch-concrete)" stroke="#334155" strokeWidth={1.2} />
-          {[coreStartX + 12, coreStartX + corePx - 12].map((rx, i) => (
+          {/* Subtle horizontal tie bars connecting both reinforcement mats */}
+          {rebarYs.map((ry, j) => (
+            <g key={`tie-${j}`}>
+              <line
+                x1={rxLeft - 2}
+                y1={wallTopY + ry}
+                x2={rxRight + 2}
+                y2={wallTopY + ry}
+                stroke="#ffffff"
+                strokeWidth={2.6}
+                strokeOpacity={0.75}
+                strokeLinecap="round"
+              />
+              <line
+                x1={rxLeft - 2}
+                y1={wallTopY + ry}
+                x2={rxRight + 2}
+                y2={wallTopY + ry}
+                stroke="#334155"
+                strokeWidth={1.25}
+                strokeLinecap="round"
+              />
+            </g>
+          ))}
+          {/* Longitudinal reinforcement mats & cut vertical rebars */}
+          {[rxLeft, rxRight].map((rx, i) => (
             <g key={i}>
-              <line x1={rx} y1={coreY} x2={rx} y2={coreY + coreH} stroke="#475569" strokeWidth={1} strokeDasharray="4 3" />
+              <line
+                x1={rx}
+                y1={coreY}
+                x2={rx}
+                y2={coreY + coreH}
+                stroke="#ffffff"
+                strokeWidth={4.2}
+                strokeOpacity={0.78}
+              />
+              <line
+                x1={rx}
+                y1={coreY}
+                x2={rx}
+                y2={coreY + coreH}
+                stroke="#0f172a"
+                strokeWidth={1.85}
+              />
               {rebarYs.map((ry, j) => (
-                <circle key={j} cx={rx} cy={wallTopY + ry} r={2.2} fill="#1e293b" />
+                <circle
+                  key={j}
+                  cx={rx}
+                  cy={wallTopY + ry}
+                  r={3.5}
+                  fill="#0f172a"
+                  stroke="#ffffff"
+                  strokeWidth={1.15}
+                />
               ))}
             </g>
           ))}
@@ -747,6 +1032,11 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           <h2 className="font-display text-base font-bold uppercase tracking-wide text-slate-900 truncate">
             Corte en planta
           </h2>
+          {canDragInDiagram && (
+            <span className="no-print text-[11px] font-medium text-slate-500 hidden sm:inline whitespace-nowrap">
+              · Arrastra capas en el corte
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1.5 no-print shrink-0">
           <button
@@ -948,7 +1238,13 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
         <svg
           ref={svgRef}
           viewBox={`0 0 ${vbWidth} ${vbHeight}`}
-          className="w-full h-auto block"
+          className={`w-full h-auto block ${
+            svgDrag?.active ? 'cursor-grabbing select-none' : ''
+          }`}
+          style={canDragInDiagram ? { touchAction: 'none' } : undefined}
+          onPointerMove={handleSvgPointerMove}
+          onPointerUp={handleSvgPointerUp}
+          onPointerCancel={handleSvgPointerCancel}
           role="img"
           aria-label={`Corte constructivo en planta de ${spec.name}`}
         >
@@ -1442,109 +1738,717 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             />
           </g>
 
-          {/* Core & insulation clipped cleanly to top & bottom zig-zag break lines */}
-          <g clipPath="url(#wall-break-clip)">
-            {renderCore()}
-          </g>
+          {/* Core & layers clipped cleanly to top & bottom zig-zag break lines */}
+          {isFreeMode ? (
+            <>
+              <g clipPath="url(#wall-break-clip)">
+                {freeLayers.length === 0 ? (
+                  <rect
+                    x={startX}
+                    y={coreY}
+                    width={totalWallPx}
+                    height={coreH}
+                    fill="#f8fafc"
+                    stroke="#94a3b8"
+                    strokeDasharray="4 3"
+                    strokeWidth={1}
+                  />
+                ) : (
+                  (() => {
+                    let cursorX = startX;
+                    return freeLayers.map((layer, idx) => {
+                      const w = freeWidths[idx];
+                      const x = cursorX;
+                      cursorX += w;
+                      if (w <= 0) return null;
 
-          {/* Face A & Face B layers */}
-          {renderFaceLayers(spec.faceABoards, startX, faceAWidths, 'A')}
-          {renderFaceLayers(spec.faceBBoards, faceBStartX, faceBWidths, 'B')}
+                      if (layer.hatch === 'batting') {
+                        return (
+                          <g key={layer.id}>
+                            {renderBattingInsulation(x, coreY, w, coreH, '#b45309', '#fffbeb')}
+                            <rect
+                              x={x}
+                              y={coreY}
+                              width={w}
+                              height={coreH}
+                              fill="none"
+                              stroke="#d97706"
+                              strokeWidth={0.85}
+                            />
+                          </g>
+                        );
+                      }
 
-          {/* Optional EIFS exterior */}
-          {eifsMm > 0 && (
-            <g>
-              <rect
-                x={eifsStartX}
-                y={wallTopY}
-                width={eifsPx}
-                height={wallHeight}
-                fill="url(#hatch-eps)"
-                stroke="#0284c7"
-                strokeWidth={1}
+                      if (layer.hatch === 'concrete') {
+                        const showRebar = w >= 36;
+                        const rebarStart = 32;
+                        const rebarEnd = wallHeight - 46;
+                        const rebarCount = Math.max(3, Math.round((rebarEnd - rebarStart) / 49) + 1);
+                        const rebarYs = Array.from({ length: rebarCount }, (_, i) =>
+                          rebarStart + ((rebarEnd - rebarStart) * i) / Math.max(1, rebarCount - 1)
+                        );
+                        const inset = Math.min(12, Math.max(6, w * 0.16));
+                        const rxLeft = x + inset;
+                        const rxRight = x + w - inset;
+                        return (
+                          <g key={layer.id}>
+                            <rect
+                              x={x}
+                              y={coreY}
+                              width={w}
+                              height={coreH}
+                              fill="url(#hatch-concrete)"
+                              stroke="#334155"
+                              strokeWidth={1.1}
+                            />
+                            {showRebar && (
+                              <>
+                                {rebarYs.map((ry, j) => (
+                                  <g key={`ftie-${j}`}>
+                                    <line
+                                      x1={rxLeft - 2}
+                                      y1={wallTopY + ry}
+                                      x2={rxRight + 2}
+                                      y2={wallTopY + ry}
+                                      stroke="#ffffff"
+                                      strokeWidth={2.4}
+                                      strokeOpacity={0.75}
+                                      strokeLinecap="round"
+                                    />
+                                    <line
+                                      x1={rxLeft - 2}
+                                      y1={wallTopY + ry}
+                                      x2={rxRight + 2}
+                                      y2={wallTopY + ry}
+                                      stroke="#334155"
+                                      strokeWidth={1.15}
+                                      strokeLinecap="round"
+                                    />
+                                  </g>
+                                ))}
+                                {[rxLeft, rxRight].map((rx, ri) => (
+                                  <g key={ri}>
+                                    <line
+                                      x1={rx}
+                                      y1={coreY}
+                                      x2={rx}
+                                      y2={coreY + coreH}
+                                      stroke="#ffffff"
+                                      strokeWidth={4}
+                                      strokeOpacity={0.78}
+                                    />
+                                    <line
+                                      x1={rx}
+                                      y1={coreY}
+                                      x2={rx}
+                                      y2={coreY + coreH}
+                                      stroke="#0f172a"
+                                      strokeWidth={1.75}
+                                    />
+                                    {rebarYs.map((ry, j) => (
+                                      <circle
+                                        key={j}
+                                        cx={rx}
+                                        cy={wallTopY + ry}
+                                        r={3.2}
+                                        fill="#0f172a"
+                                        stroke="#ffffff"
+                                        strokeWidth={1.1}
+                                      />
+                                    ))}
+                                  </g>
+                                ))}
+                              </>
+                            )}
+                          </g>
+                        );
+                      }
+
+                      const renderCavityChildren = (cavLayer: FreeLayer, cx: number, cw: number) => {
+                        const kids = cavLayer.children ?? [];
+                        if (kids.length === 0) return null;
+                        const innerPad = 1.5;
+                        const availW = Math.max(0, cw - innerPad * 2);
+                        const cavMm = Math.max(cavLayer.thicknessMm, 1);
+                        let kidCursor = cx + innerPad;
+                        return kids.map((kid) => {
+                          const rawKidW = (Math.max(0, kid.thicknessMm) / cavMm) * availW;
+                          const remainingPx = Math.max(0, cx + cw - innerPad - kidCursor);
+                          const kidW = Math.min(rawKidW, remainingPx);
+                          if (kidW <= 0.5) return null;
+                          const kidX = kidCursor;
+                          kidCursor += kidW;
+                          if (kid.hatch === 'eps') {
+                            return (
+                              <rect
+                                key={kid.id}
+                                x={kidX}
+                                y={coreY + 1}
+                                width={kidW}
+                                height={coreH - 2}
+                                fill="url(#hatch-eps)"
+                                stroke="#0284c7"
+                                strokeWidth={0.65}
+                                strokeOpacity={0.8}
+                              />
+                            );
+                          }
+                          return (
+                            <g key={kid.id}>
+                              {renderBattingInsulation(
+                                kidX,
+                                coreY + 1,
+                                kidW,
+                                coreH - 2,
+                                '#b45309',
+                                '#fffbeb'
+                              )}
+                              <rect
+                                x={kidX}
+                                y={coreY + 1}
+                                width={kidW}
+                                height={coreH - 2}
+                                fill="none"
+                                stroke="#d97706"
+                                strokeWidth={0.6}
+                                strokeOpacity={0.65}
+                              />
+                            </g>
+                          );
+                        });
+                      };
+
+                      if (layer.hatch === 'steel_stud' || layer.hatch === 'wood_stud') {
+                        const studH = layer.hatch === 'steel_stud' ? 24 : 26;
+                        const endOffset = wallHeight - 18 - studH;
+                        const count = Math.max(2, Math.round((endOffset - 18) / 116) + 1);
+                        const studYs = Array.from({ length: count }, (_, i) =>
+                          wallTopY + 18 + ((endOffset - 18) * i) / Math.max(1, count - 1)
+                        );
+                        return (
+                          <g key={layer.id}>
+                            <rect
+                              x={x}
+                              y={coreY}
+                              width={w}
+                              height={coreH}
+                              fill="#f8fafc"
+                              stroke="#475569"
+                              strokeWidth={1}
+                            />
+                            {renderCavityChildren(layer, x, w)}
+                            {studYs.map((yPos, i) => (
+                              <g key={i}>
+                                {layer.hatch === 'steel_stud'
+                                  ? renderStudC(x + 1, yPos, Math.max(8, w - 2), studH, false)
+                                  : renderWoodStud(x + 1, yPos, Math.max(8, w - 2), studH)}
+                              </g>
+                            ))}
+                          </g>
+                        );
+                      }
+
+                      if (layer.hatch === 'air') {
+                        const hasKids = (layer.children ?? []).length > 0;
+                        return (
+                          <g key={layer.id}>
+                            <rect
+                              x={x}
+                              y={coreY}
+                              width={w}
+                              height={coreH}
+                              fill="#f8fafc"
+                              stroke="#94a3b8"
+                              strokeWidth={0.9}
+                            />
+                            {hasKids ? (
+                              renderCavityChildren(layer, x, w)
+                            ) : (
+                              <>
+                                <line
+                                  x1={x}
+                                  y1={wallTopY}
+                                  x2={x + w}
+                                  y2={wallBottomY}
+                                  stroke="#cbd5e1"
+                                  strokeWidth={0.75}
+                                  strokeDasharray="4 4"
+                                />
+                                <line
+                                  x1={x + w}
+                                  y1={wallTopY}
+                                  x2={x}
+                                  y2={wallBottomY}
+                                  stroke="#cbd5e1"
+                                  strokeWidth={0.75}
+                                  strokeDasharray="4 4"
+                                />
+                              </>
+                            )}
+                          </g>
+                        );
+                      }
+
+                      const hatchFillMap: Record<string, string> = {
+                        gypsum: 'url(#hatch-gypsum)',
+                        gypsum_rf: 'url(#hatch-gypsum-rf)',
+                        gypsum_rh: 'url(#hatch-gypsum-rh)',
+                        cement: 'url(#hatch-cement)',
+                        silicate: 'url(#hatch-silicate)',
+                        wood: 'url(#hatch-wood)',
+                        ceramic: 'url(#hatch-ceramic)',
+                        brick: 'url(#hatch-brick)',
+                        eps: 'url(#hatch-eps)',
+                        metal: '#cbd5e1',
+                      };
+                      const fill = hatchFillMap[layer.hatch] ?? '#e2e8f0';
+                      const stroke = FREE_LAYER_HATCH_MAP[layer.hatch]?.stroke ?? '#475569';
+                      return (
+                        <rect
+                          key={layer.id}
+                          x={x}
+                          y={coreY}
+                          width={w}
+                          height={coreH}
+                          fill={fill}
+                          stroke={stroke}
+                          strokeWidth={1}
+                        />
+                      );
+                    });
+                  })()
+                )}
+              </g>
+
+              {/* Top callout leader lines for free layers */}
+              {(() => {
+                let cursorX = startX;
+                return freeLayers.map((layer, idx) => {
+                  const w = freeWidths[idx];
+                  const centerLayerX = cursorX + w / 2;
+                  cursorX += w;
+                  const onLeft = idx < freeLeftCount;
+                  const row = onLeft ? idx : freeLayers.length - 1 - idx;
+                  const labelY = 20 + row * 14;
+                  const leaderEndX = onLeft ? startX - 18 : endX + 18;
+                  const displayName = (layer.name.trim() || `Capa ${idx + 1}`).slice(0, 22);
+                  const kidMm = (layer.children ?? []).reduce(
+                    (s, c) => s + Math.max(0, Number(c.thicknessMm) || 0),
+                    0
+                  );
+                  const kidNote = kidMm > 0 ? ` (+${Math.round(kidMm * 10) / 10}mm aisl.)` : '';
+                  return (
+                    <g key={`fl-lbl-${layer.id}`}>
+                      <polyline
+                        points={`${centerLayerX},${wallTopY + 6} ${centerLayerX},${labelY - 3} ${leaderEndX},${labelY - 3}`}
+                        fill="none"
+                        stroke="#64748b"
+                        strokeWidth={0.75}
+                      />
+                      <circle cx={centerLayerX} cy={wallTopY + 6} r={1.8} fill="#0f172a" />
+                      <text
+                        x={onLeft ? leaderEndX - 5 : leaderEndX + 5}
+                        y={labelY}
+                        textAnchor={onLeft ? 'end' : 'start'}
+                        fontSize={9.2}
+                        fontFamily="Public Sans, sans-serif"
+                        fill="#0f172a"
+                        fontWeight={500}
+                      >
+                        C{idx + 1} · {displayName} · {layer.thicknessMm} mm{kidNote}
+                      </text>
+                    </g>
+                  );
+                });
+              })()}
+
+              {/* Empty state caption inside wall */}
+              {freeLayers.length === 0 && (
+                <text
+                  x={startX + totalWallPx / 2}
+                  y={wallTopY + wallHeight / 2}
+                  textAnchor="middle"
+                  fontSize={9.5}
+                  fontFamily="Public Sans, sans-serif"
+                  fill="#64748b"
+                >
+                  Sin capas
+                </text>
+              )}
+
+              {/* Top & bottom architectural zig-zag break lines */}
+              <polyline
+                points={formatPts(topBreakPts)}
+                fill="none"
+                stroke="#0f172a"
+                strokeWidth={1.25}
+                strokeLinejoin="round"
+                strokeLinecap="round"
               />
-              <rect
-                x={eifsStartX + eifsPx}
-                y={wallTopY}
-                width={eifsFinishPx}
-                height={wallHeight}
-                fill="#cbd5e1"
-                stroke="#475569"
-                strokeWidth={0.8}
+              <polyline
+                points={formatPts(bottomBreakPts)}
+                fill="none"
+                stroke="#0f172a"
+                strokeWidth={1.25}
+                strokeLinejoin="round"
+                strokeLinecap="round"
               />
+
+              {/* Interactive drag-and-drop hit targets & visual overlays (excluded from SVG/PNG exports) */}
+              {canDragInDiagram && (
+                <g data-ui-only="true">
+                  {/* Top-level layer drag zones */}
+                  {freeLayerRects.map(({ layer, x, w }) => {
+                    if (w <= 0) return null;
+                    const isSource = svgDrag?.active && svgDrag.ref.id === layer.id;
+                    const isHovered =
+                      !svgDrag?.active &&
+                      hoveredRef?.id === layer.id &&
+                      hoveredRef.parentCavityId === null;
+                    return (
+                      <g key={`hit-${layer.id}`}>
+                        <rect
+                          x={x}
+                          y={wallTopY}
+                          width={w}
+                          height={wallHeight}
+                          fill={isSource ? '#ffffff' : 'transparent'}
+                          fillOpacity={isSource ? 0.52 : 0}
+                          stroke={isHovered ? '#2563eb' : 'none'}
+                          strokeWidth={isHovered ? 1.5 : 0}
+                          strokeDasharray={isHovered ? '4 3' : undefined}
+                          className={svgDrag?.active ? 'cursor-grabbing' : 'cursor-grab'}
+                          onPointerEnter={() =>
+                            setHoveredRef({ id: layer.id, parentCavityId: null })
+                          }
+                          onPointerLeave={() =>
+                            setHoveredRef((prev) =>
+                              prev?.id === layer.id && prev.parentCavityId === null ? null : prev
+                            )
+                          }
+                          onPointerDown={(e) =>
+                            handleLayerPointerDown(e, { id: layer.id, parentCavityId: null })
+                          }
+                        />
+                        {/* Nested insulation drag zones (middle band leaves top/bottom to grab cavity frame) */}
+                        {isCavityHatch(layer.hatch) &&
+                          getCavityKidRects(layer, x, w).map(({ kid, x: kidX, w: kidW }) => {
+                            const kidTop = wallTopY + Math.min(26, wallHeight * 0.16);
+                            const kidH = Math.max(20, wallHeight - Math.min(52, wallHeight * 0.32));
+                            const isKidSource = svgDrag?.active && svgDrag.ref.id === kid.id;
+                            const isKidHover =
+                              !svgDrag?.active &&
+                              hoveredRef?.id === kid.id &&
+                              hoveredRef.parentCavityId === layer.id;
+                            return (
+                              <rect
+                                key={`hit-kid-${kid.id}`}
+                                x={kidX}
+                                y={kidTop}
+                                width={kidW}
+                                height={kidH}
+                                fill={isKidSource ? '#ffffff' : 'transparent'}
+                                fillOpacity={isKidSource ? 0.58 : 0}
+                                stroke={isKidHover ? '#d97706' : 'none'}
+                                strokeWidth={isKidHover ? 1.6 : 0}
+                                strokeDasharray={isKidHover ? '3 2' : undefined}
+                                className={svgDrag?.active ? 'cursor-grabbing' : 'cursor-grab'}
+                                onPointerEnter={() =>
+                                  setHoveredRef({ id: kid.id, parentCavityId: layer.id })
+                                }
+                                onPointerLeave={() =>
+                                  setHoveredRef((prev) =>
+                                    prev?.id === kid.id && prev.parentCavityId === layer.id
+                                      ? null
+                                      : prev
+                                  )
+                                }
+                                onPointerDown={(e) =>
+                                  handleLayerPointerDown(e, {
+                                    id: kid.id,
+                                    parentCavityId: layer.id,
+                                  })
+                                }
+                              />
+                            );
+                          })}
+                      </g>
+                    );
+                  })}
+
+                  {/* Active drop target feedback */}
+                  {activeSvgDropTarget?.kind === 'slot' && (
+                    <g pointerEvents="none">
+                      <line
+                        x1={activeSvgDropTarget.lineX}
+                        y1={wallTopY - 10}
+                        x2={activeSvgDropTarget.lineX}
+                        y2={wallBottomY + 10}
+                        stroke="#2563eb"
+                        strokeWidth={3}
+                        strokeLinecap="round"
+                      />
+                      <circle
+                        cx={activeSvgDropTarget.lineX}
+                        cy={wallTopY - 10}
+                        r={3.5}
+                        fill="#2563eb"
+                      />
+                      <circle
+                        cx={activeSvgDropTarget.lineX}
+                        cy={wallBottomY + 10}
+                        r={3.5}
+                        fill="#2563eb"
+                      />
+                    </g>
+                  )}
+
+                  {activeSvgDropTarget?.kind === 'cavity' && (() => {
+                    const isValid = activeSvgDropTarget.check.status === 'valid';
+                    const fillColor = isValid ? '#10b981' : '#ef4444';
+                    const strokeColor = isValid ? '#059669' : '#dc2626';
+                    const cx = activeSvgDropTarget.x + activeSvgDropTarget.w / 2;
+                    const msg = activeSvgDropTarget.check.message;
+                    const pillW = Math.min(260, Math.max(130, msg.length * 5.6 + 18));
+                    const clampedCx = Math.max(pillW / 2 + 8, Math.min(vbWidth - pillW / 2 - 8, cx));
+                    const pillY = wallTopY + wallHeight / 2 - 11;
+                    return (
+                      <g pointerEvents="none">
+                        <rect
+                          x={activeSvgDropTarget.x + 1}
+                          y={wallTopY + 1}
+                          width={Math.max(4, activeSvgDropTarget.w - 2)}
+                          height={wallHeight - 2}
+                          fill={fillColor}
+                          fillOpacity={0.18}
+                          stroke={strokeColor}
+                          strokeWidth={2}
+                          strokeDasharray="5 3"
+                        />
+                        <rect
+                          x={clampedCx - pillW / 2}
+                          y={pillY}
+                          width={pillW}
+                          height={22}
+                          rx={4}
+                          fill={isValid ? '#ecfdf5' : '#fef2f2'}
+                          stroke={strokeColor}
+                          strokeWidth={1.1}
+                        />
+                        <text
+                          x={clampedCx}
+                          y={pillY + 14}
+                          textAnchor="middle"
+                          fontSize={9.5}
+                          fontFamily="Public Sans, sans-serif"
+                          fontWeight={600}
+                          fill={isValid ? '#065f46' : '#991b1b'}
+                        >
+                          {msg}
+                        </text>
+                      </g>
+                    );
+                  })()}
+
+                  {/* Ghost strip following pointer while dragging */}
+                  {svgDrag?.active && activeDraggedLayer && (() => {
+                    const ghostW = Math.max(
+                      16,
+                      Math.min(120, freeLayerVisualWidth(activeDraggedLayer.thicknessMm, activeDraggedLayer.hatch))
+                    );
+                    const label = `${activeDraggedLayer.name.trim() || FREE_LAYER_HATCH_MAP[activeDraggedLayer.hatch]?.defaultName} · ${activeDraggedLayer.thicknessMm} mm`;
+                    const badgeW = Math.min(200, Math.max(90, label.length * 5.6 + 16));
+                    const gx = Math.max(4, Math.min(vbWidth - ghostW - 4, svgDrag.pointerX - ghostW / 2));
+                    const bcx = Math.max(badgeW / 2 + 6, Math.min(vbWidth - badgeW / 2 - 6, svgDrag.pointerX));
+                    return (
+                      <g pointerEvents="none">
+                        <rect
+                          x={gx}
+                          y={wallTopY}
+                          width={ghostW}
+                          height={wallHeight}
+                          fill="#2563eb"
+                          fillOpacity={0.14}
+                          stroke="#2563eb"
+                          strokeWidth={1.4}
+                          strokeDasharray="4 3"
+                        />
+                        <rect
+                          x={bcx - badgeW / 2}
+                          y={Math.max(4, wallTopY - 26)}
+                          width={badgeW}
+                          height={18}
+                          rx={3}
+                          fill="#0f172a"
+                          fillOpacity={0.92}
+                        />
+                        <text
+                          x={bcx}
+                          y={Math.max(16, wallTopY - 14)}
+                          textAnchor="middle"
+                          fontSize={9}
+                          fontFamily="Public Sans, sans-serif"
+                          fontWeight={600}
+                          fill="#ffffff"
+                        >
+                          {label}
+                        </text>
+                      </g>
+                    );
+                  })()}
+                </g>
+              )}
+
+              {/* Per-layer partial cotas */}
+              {(() => {
+                let cursorX = startX;
+                return freeLayers.map((layer, idx) => {
+                  const w = freeWidths[idx];
+                  const x1 = cursorX;
+                  const x2 = cursorX + w;
+                  cursorX = x2;
+                  if (w <= 0) return null;
+                  const mid = (x1 + x2) / 2;
+                  const y = wallBottomY + 33;
+                  const textOffset = w < 22 && idx % 2 === 1 ? 22 : 12.5;
+                  return (
+                    <g key={`fl-dim-${layer.id}`}>
+                      <line x1={x1} y1={y - 4.5} x2={x1} y2={y + 4.5} stroke="#475569" strokeWidth={0.85} />
+                      <line x1={x2} y1={y - 4.5} x2={x2} y2={y + 4.5} stroke="#475569" strokeWidth={0.85} />
+                      <line x1={x1} y1={y} x2={x2} y2={y} stroke="#475569" strokeWidth={0.85} />
+                      <line x1={x1 - 2.5} y1={y + 2.5} x2={x1 + 2.5} y2={y - 2.5} stroke="#475569" strokeWidth={1} />
+                      <line x1={x2 - 2.5} y1={y + 2.5} x2={x2 + 2.5} y2={y - 2.5} stroke="#475569" strokeWidth={1} />
+                      <text
+                        x={mid}
+                        y={y + textOffset}
+                        textAnchor="middle"
+                        fontSize={8.5}
+                        fontFamily="IBM Plex Mono, monospace"
+                        fontWeight={500}
+                        fill="#334155"
+                      >
+                        {layer.thicknessMm}
+                      </text>
+                    </g>
+                  );
+                });
+              })()}
+
+              {/* Overall total dimension (black) */}
+              {renderDimSegment(
+                startX,
+                endX,
+                wallBottomY + 64,
+                `e total = ${totalMm} mm`,
+                true
+              )}
+            </>
+          ) : (
+            <>
+              <g clipPath="url(#wall-break-clip)">
+                {renderCore()}
+              </g>
+
+              {/* Face A & Face B layers */}
+              {renderFaceLayers(spec.faceABoards, startX, faceAWidths, 'A')}
+              {renderFaceLayers(spec.faceBBoards, faceBStartX, faceBWidths, 'B')}
+
+              {/* Optional EIFS exterior */}
+              {eifsMm > 0 && (
+                <g>
+                  <rect
+                    x={eifsStartX}
+                    y={wallTopY}
+                    width={eifsPx}
+                    height={wallHeight}
+                    fill="url(#hatch-eps)"
+                    stroke="#0284c7"
+                    strokeWidth={1}
+                  />
+                  <rect
+                    x={eifsStartX + eifsPx}
+                    y={wallTopY}
+                    width={eifsFinishPx}
+                    height={wallHeight}
+                    fill="#cbd5e1"
+                    stroke="#475569"
+                    strokeWidth={0.8}
+                  />
+                  <text
+                    x={eifsStartX + eifsPx / 2}
+                    y={wallTopY - 17}
+                    textAnchor="middle"
+                    fontSize={8.5}
+                    fontFamily="IBM Plex Mono, monospace"
+                    fill="#0369a1"
+                    fontWeight={500}
+                  >
+                    EIFS {eifsMm}mm
+                  </text>
+                </g>
+              )}
+
+              {/* Core top label */}
               <text
-                x={eifsStartX + eifsPx / 2}
+                x={coreCalloutX}
                 y={wallTopY - 17}
                 textAnchor="middle"
-                fontSize={8.5}
-                fontFamily="IBM Plex Mono, monospace"
-                fill="#0369a1"
-                fontWeight={500}
+                fontSize={9}
+                fontFamily="Public Sans, sans-serif"
+                fontWeight={600}
+                fill="#0f172a"
               >
-                EIFS {eifsMm}mm
+                {coreOpt?.shortLabel}
+                {spec.coreDepthMm > 0 ? ` ${spec.coreDepthMm} mm` : ''}
               </text>
-            </g>
-          )}
+              {spec.insulationType !== 'ninguna' && spec.insulationThicknessMm > 0 && (
+                <text
+                  x={coreCalloutX}
+                  y={wallBottomY + 21}
+                  textAnchor="middle"
+                  fontSize={8.5}
+                  fontFamily="Public Sans, sans-serif"
+                  fill="#b45309"
+                >
+                  Aisl.: {insOpt?.shortLabel} {spec.insulationThicknessMm} mm
+                  {spec.doubleInsulation ? ' ×2' : ''}
+                  {spec.insulationDensityKgM3 ? ` · ${spec.insulationDensityKgM3} kg/m³` : ''}
+                </text>
+              )}
 
-          {/* Core top label */}
-          <text
-            x={coreCalloutX}
-            y={wallTopY - 17}
-            textAnchor="middle"
-            fontSize={9}
-            fontFamily="Public Sans, sans-serif"
-            fontWeight={600}
-            fill="#0f172a"
-          >
-            {coreOpt?.shortLabel}
-            {spec.coreDepthMm > 0 ? ` ${spec.coreDepthMm} mm` : ''}
-          </text>
-          {spec.insulationType !== 'ninguna' && spec.insulationThicknessMm > 0 && (
-            <text
-              x={coreCalloutX}
-              y={wallBottomY + 21}
-              textAnchor="middle"
-              fontSize={8.5}
-              fontFamily="Public Sans, sans-serif"
-              fill="#b45309"
-            >
-              Aisl.: {insOpt?.shortLabel} {spec.insulationThicknessMm} mm
-              {spec.doubleInsulation ? ' ×2' : ''}
-              {spec.insulationDensityKgM3 ? ` · ${spec.insulationDensityKgM3} kg/m³` : ''}
-            </text>
-          )}
+              {/* Top & bottom architectural zig-zag break lines */}
+              <polyline
+                points={formatPts(topBreakPts)}
+                fill="none"
+                stroke="#0f172a"
+                strokeWidth={1.25}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+              <polyline
+                points={formatPts(bottomBreakPts)}
+                fill="none"
+                stroke="#0f172a"
+                strokeWidth={1.25}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
 
-          {/* Top & bottom architectural zig-zag break lines */}
-          <polyline
-            points={formatPts(topBreakPts)}
-            fill="none"
-            stroke="#0f172a"
-            strokeWidth={1.25}
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
-          <polyline
-            points={formatPts(bottomBreakPts)}
-            fill="none"
-            stroke="#0f172a"
-            strokeWidth={1.25}
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
+              {/* Dimension lines (cotas) */}
+              {faceATotalPx > 0 && renderDimSegment(startX, coreStartX, wallBottomY + 37, `${faceAMm}`)}
+              {renderDimSegment(coreStartX, faceBStartX, wallBottomY + 37, `${coreEffectiveMm}`)}
+              {faceBTotalPx > 0 && renderDimSegment(faceBStartX, eifsStartX, wallBottomY + 37, `${faceBMm}`)}
+              {eifsMm > 0 && renderDimSegment(eifsStartX, endX, wallBottomY + 37, `${eifsMm + 5}`)}
 
-          {/* Dimension lines (cotas) */}
-          {faceATotalPx > 0 && renderDimSegment(startX, coreStartX, wallBottomY + 37, `${faceAMm}`)}
-          {renderDimSegment(coreStartX, faceBStartX, wallBottomY + 37, `${coreEffectiveMm}`)}
-          {faceBTotalPx > 0 && renderDimSegment(faceBStartX, eifsStartX, wallBottomY + 37, `${faceBMm}`)}
-          {eifsMm > 0 && renderDimSegment(eifsStartX, endX, wallBottomY + 37, `${eifsMm + 5}`)}
-
-          {/* Overall total dimension (black) */}
-          {renderDimSegment(
-            startX,
-            endX,
-            wallBottomY + 60,
-            `e total = ${totalMm} mm`,
-            true
+              {/* Overall total dimension (black) */}
+              {renderDimSegment(
+                startX,
+                endX,
+                wallBottomY + 60,
+                `e total = ${totalMm} mm`,
+                true
+              )}
+            </>
           )}
         </svg>
       </div>

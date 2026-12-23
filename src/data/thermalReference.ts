@@ -36,6 +36,46 @@ export function estimateThermalPerformance(spec: AssemblySpec): ThermalEstimate 
   const rse = 0.05;
   let rTotal = rsi + rse;
 
+  if (spec.mode === 'libres') {
+    const layers = spec.freeLayers ?? [];
+    for (const layer of layers) {
+      const isCavity =
+        layer.hatch === 'steel_stud' || layer.hatch === 'wood_stud' || layer.hatch === 'air';
+      if (isCavity) {
+        const children = layer.children ?? [];
+        if (children.length > 0) {
+          const bridgeFactor =
+            layer.hatch === 'steel_stud' ? 0.72 : layer.hatch === 'wood_stud' ? 0.88 : 1;
+          let usedMm = 0;
+          for (const child of children) {
+            usedMm += Math.max(0, child.thicknessMm);
+            if (child.lambdaWmK && child.lambdaWmK > 0 && child.thicknessMm > 0) {
+              rTotal += (child.thicknessMm / 1000 / child.lambdaWmK) * bridgeFactor;
+            }
+          }
+          if (layer.thicknessMm - usedMm >= 5) {
+            rTotal += 0.18;
+          }
+        } else {
+          rTotal += 0.18;
+        }
+      } else if (layer.lambdaWmK && layer.lambdaWmK > 0 && layer.thicknessMm > 0) {
+        rTotal += layer.thicknessMm / 1000 / layer.lambdaWmK;
+      }
+    }
+    const rt = Math.round(rTotal * 100) / 100;
+    const u = Math.round((1 / rTotal) * 100) / 100;
+    const compliantZones = CHILE_THERMAL_ZONES.filter((z) => u <= z.maxUMuro).map((z) => z.zone);
+    const nonCompliantZones = CHILE_THERMAL_ZONES.filter((z) => u > z.maxUMuro).map((z) => z.zone);
+    return {
+      rt,
+      u,
+      compliantZones,
+      nonCompliantZones,
+      note: 'Estimación preliminar NCh853 para capas libres (Rsi=0,12 + Rse=0,05). Incluye aislantes dentro de cavidades (con corrección simplificada por puente térmico en acero/madera).',
+    };
+  }
+
   // Face A boards
   for (const b of spec.faceABoards) {
     const lambda = BOARD_MAP[b.type]?.lambdaWmK ?? 0.25;

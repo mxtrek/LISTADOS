@@ -71,6 +71,35 @@ export type InsulationType =
   | 'paja_tierra'
   | 'carton_panal';
 
+export type AssemblyMode = 'listados' | 'libres';
+
+export type FreeLayerHatch =
+  | 'gypsum'
+  | 'gypsum_rf'
+  | 'gypsum_rh'
+  | 'cement'
+  | 'silicate'
+  | 'wood'
+  | 'ceramic'
+  | 'concrete'
+  | 'brick'
+  | 'batting'
+  | 'eps'
+  | 'steel_stud'
+  | 'wood_stud'
+  | 'air'
+  | 'metal';
+
+export interface FreeLayer {
+  id: string;
+  name: string;
+  thicknessMm: number;
+  hatch: FreeLayerHatch;
+  lambdaWmK?: number | null;
+  allowCavity?: boolean;
+  children?: FreeLayer[];
+}
+
 export interface BoardLayer {
   type: BoardType;
   thicknessMm: number;
@@ -94,6 +123,8 @@ export interface AssemblySpec {
   doubleInsulation?: boolean;
   eifsThicknessMm?: number;
   notes?: string;
+  mode?: AssemblyMode;
+  freeLayers?: FreeLayer[];
 }
 
 export type FireRating = 'F-15' | 'F-30' | 'F-60' | 'F-90' | 'F-120' | 'F-150' | 'F-180' | 'F-240';

@@ -1,9 +1,23 @@
-import { ArrowLeftRight, Copy, Layers, RotateCcw } from 'lucide-react';
+import { useState, type DragEvent } from 'react';
+import {
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUp,
+  Copy,
+  GripVertical,
+  Layers,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 import type {
+  AssemblyMode,
   AssemblySpec,
   BoardLayer,
   BoardType,
   CoreType,
+  FreeLayer,
+  FreeLayerHatch,
   InsulationType,
   StudConfig,
   WallCategory,
@@ -13,11 +27,22 @@ import {
   BOARD_OPTIONS,
   CORE_MAP,
   CORE_OPTIONS,
+  FREE_LAYER_HATCH_MAP,
+  FREE_LAYER_HATCH_OPTIONS,
   INSULATION_MAP,
   INSULATION_OPTIONS,
   PRESET_ASSEMBLIES,
   STUD_CONFIG_OPTIONS,
   WALL_CATEGORY_OPTIONS,
+  buildFreeLayersFromSpec,
+  checkCavityDrop,
+  cloneFreeLayer,
+  getCavityUsedMm,
+  isCavityHatch,
+  isInsulationHatch,
+  removeFreeLayerByRef,
+  type CavityDropCheck,
+  type FreeLayerRef,
 } from '../data/catalogOptions';
 
 interface AssemblyFormProps {
@@ -29,6 +54,12 @@ const MAX_BOARDS_PER_FACE = 3;
 const SPACING_OPTIONS = [20, 30, 40, 60];
 
 export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
+  const [dragItem, setDragItem] = useState<FreeLayerRef | null>(null);
+  const [hoverSlot, setHoverSlot] = useState<{ layerId: string; position: 'before' | 'after' } | null>(null);
+  const [hoverCavity, setHoverCavity] = useState<({ cavityId: string } & CavityDropCheck) | null>(null);
+
+  const mode: AssemblyMode = spec.mode === 'libres' ? 'libres' : 'listados';
+  const freeLayers = spec.freeLayers ?? [];
   const coreOpt = CORE_MAP[spec.coreType];
   const insOpt = INSULATION_MAP[spec.insulationType];
   const isFramed = spec.coreType === 'acero' || spec.coreType === 'madera';
@@ -37,8 +68,235 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
     onChange({ ...spec, [key]: value });
   };
 
+  const handleModeChange = (nextMode: AssemblyMode) => {
+    if (nextMode === mode) return;
+    if (nextMode === 'libres') {
+      const nextLayers =
+        spec.freeLayers && spec.freeLayers.length > 0
+          ? spec.freeLayers
+          : buildFreeLayersFromSpec(spec);
+      onChange({ ...spec, mode: 'libres', freeLayers: nextLayers });
+      return;
+    }
+    onChange({ ...spec, mode: 'listados' });
+  };
+
+  const updateFreeLayers = (next: FreeLayer[]) => {
+    onChange({ ...spec, mode: 'libres', freeLayers: next });
+  };
+
+  const removeLayerFromTree = (layers: FreeLayer[], info: FreeLayerRef) =>
+    removeFreeLayerByRef(layers, info);
+
+  const getCavityDropCheck = (cavity: FreeLayer, info: FreeLayerRef | null): CavityDropCheck =>
+    checkCavityDrop(freeLayers, cavity, info);
+
+  const clearDragState = () => {
+    setDragItem(null);
+    setHoverSlot(null);
+    setHoverCavity(null);
+  };
+
+  const handleAddFreeLayer = () => {
+    const defaultHatch: FreeLayerHatch = 'gypsum';
+    const meta = FREE_LAYER_HATCH_MAP[defaultHatch];
+    const newLayer: FreeLayer = {
+      id: `fl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      name: meta.defaultName,
+      thicknessMm: meta.defaultThicknessMm,
+      hatch: defaultHatch,
+      lambdaWmK: meta.lambdaWmK,
+    };
+    updateFreeLayers([...freeLayers, newLayer]);
+  };
+
+  const handleUpdateFreeLayer = (id: string, patch: Partial<FreeLayer>) => {
+    const next: FreeLayer[] = [];
+    for (const layer of freeLayers) {
+      if (layer.id !== id) {
+        next.push(layer);
+        continue;
+      }
+      if (patch.hatch && patch.hatch !== layer.hatch) {
+        const meta = FREE_LAYER_HATCH_MAP[patch.hatch];
+        const becomingNonCavity = !isCavityHatch(patch.hatch);
+        const updatedLayer: FreeLayer = {
+          ...layer,
+          ...patch,
+          name: patch.name ?? meta.defaultName,
+          lambdaWmK: patch.lambdaWmK !== undefined ? patch.lambdaWmK : meta.lambdaWmK,
+          ...(becomingNonCavity ? { allowCavity: false, children: [] } : {}),
+        };
+        next.push(updatedLayer);
+        // Release any nested insulation safely back into the stack instead of discarding it
+        if (becomingNonCavity && layer.children && layer.children.length > 0) {
+          next.push(...layer.children);
+        }
+        continue;
+      }
+      next.push({ ...layer, ...patch });
+    }
+    updateFreeLayers(next);
+  };
+
+  const handleToggleAllowCavity = (cavityId: string, enabled: boolean) => {
+    const next: FreeLayer[] = [];
+    for (const layer of freeLayers) {
+      if (layer.id !== cavityId) {
+        next.push(layer);
+        continue;
+      }
+      if (!enabled && layer.children && layer.children.length > 0) {
+        next.push({ ...layer, allowCavity: false, children: [] });
+        next.push(...layer.children);
+      } else {
+        next.push({ ...layer, allowCavity: enabled });
+      }
+    }
+    updateFreeLayers(next);
+  };
+
+  const handleInsertNextIntoCavity = (cavityIdx: number) => {
+    const cavity = freeLayers[cavityIdx];
+    const nextLayer = freeLayers[cavityIdx + 1];
+    if (!cavity || !nextLayer || !isInsulationHatch(nextLayer.hatch)) return;
+    const used = getCavityUsedMm(cavity);
+    if (nextLayer.thicknessMm > cavity.thicknessMm - used) return;
+    const updated = freeLayers
+      .filter((l) => l.id !== nextLayer.id)
+      .map((l) =>
+        l.id === cavity.id
+          ? { ...l, allowCavity: true, children: [...(l.children ?? []), nextLayer] }
+          : l
+      );
+    updateFreeLayers(updated);
+  };
+
+  const handleUpdateCavityChild = (cavityId: string, childId: string, patch: Partial<FreeLayer>) => {
+    const next = freeLayers.map((layer) => {
+      if (layer.id !== cavityId) return layer;
+      const children = (layer.children ?? []).map((child) => {
+        if (child.id !== childId) return child;
+        if (patch.hatch && patch.hatch !== child.hatch) {
+          const meta = FREE_LAYER_HATCH_MAP[patch.hatch];
+          return {
+            ...child,
+            ...patch,
+            name: patch.name ?? meta.defaultName,
+            lambdaWmK: patch.lambdaWmK !== undefined ? patch.lambdaWmK : meta.lambdaWmK,
+          };
+        }
+        return { ...child, ...patch };
+      });
+      return { ...layer, children };
+    });
+    updateFreeLayers(next);
+  };
+
+  const handleMoveChildOut = (cavityId: string, childId: string) => {
+    const next: FreeLayer[] = [];
+    for (const layer of freeLayers) {
+      if (layer.id !== cavityId) {
+        next.push(layer);
+        continue;
+      }
+      const target = (layer.children ?? []).find((c) => c.id === childId);
+      const remaining = (layer.children ?? []).filter((c) => c.id !== childId);
+      next.push({ ...layer, children: remaining });
+      if (target) next.push(target);
+    }
+    updateFreeLayers(next);
+  };
+
+  const handleRemoveCavityChild = (cavityId: string, childId: string) => {
+    updateFreeLayers(
+      freeLayers.map((l) =>
+        l.id === cavityId
+          ? { ...l, children: (l.children ?? []).filter((c) => c.id !== childId) }
+          : l
+      )
+    );
+  };
+
+  const handleDropOnMainLayer = (e: DragEvent, targetLayerId: string, position: 'before' | 'after') => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!dragItem || dragItem.id === targetLayerId) {
+      clearDragState();
+      return;
+    }
+    const { next: withoutDragged, removed } = removeLayerFromTree(freeLayers, dragItem);
+    if (!removed) {
+      clearDragState();
+      return;
+    }
+    const targetIdx = withoutDragged.findIndex((l) => l.id === targetLayerId);
+    if (targetIdx === -1) {
+      clearDragState();
+      return;
+    }
+    const insertIdx = position === 'before' ? targetIdx : targetIdx + 1;
+    const finalLayers = [...withoutDragged];
+    finalLayers.splice(insertIdx, 0, removed);
+    updateFreeLayers(finalLayers);
+    clearDragState();
+  };
+
+  const handleDropOnCavity = (e: DragEvent, cavity: FreeLayer) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!dragItem || dragItem.id === cavity.id) {
+      clearDragState();
+      return;
+    }
+    const check = getCavityDropCheck(cavity, dragItem);
+    if (check.status !== 'valid') {
+      clearDragState();
+      return;
+    }
+    if (dragItem.parentCavityId === cavity.id) {
+      clearDragState();
+      return;
+    }
+    const { next: withoutDragged, removed } = removeLayerFromTree(freeLayers, dragItem);
+    if (!removed) {
+      clearDragState();
+      return;
+    }
+    const finalLayers = withoutDragged.map((l) =>
+      l.id === cavity.id
+        ? { ...l, allowCavity: true, children: [...(l.children ?? []), removed] }
+        : l
+    );
+    updateFreeLayers(finalLayers);
+    clearDragState();
+  };
+
+  const handleMoveFreeLayer = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= freeLayers.length) return;
+    const next = [...freeLayers];
+    const [moved] = next.splice(idx, 1);
+    next.splice(target, 0, moved);
+    updateFreeLayers(next);
+  };
+
+  const handleDuplicateFreeLayer = (idx: number) => {
+    const source = freeLayers[idx];
+    if (!source) return;
+    const copy = cloneFreeLayer(source, true);
+    const next = [...freeLayers];
+    next.splice(idx + 1, 0, copy);
+    updateFreeLayers(next);
+  };
+
+  const handleRemoveFreeLayer = (id: string) => {
+    updateFreeLayers(freeLayers.filter((l) => l.id !== id));
+  };
+
   const handleCoreTypeChange = (nextCore: CoreType) => {
     const meta = CORE_MAP[nextCore];
+    const clearInteriorInsulation = nextCore === 'hormigon' || nextCore === 'albanileria';
     onChange({
       ...spec,
       coreType: nextCore,
@@ -49,7 +307,15 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
           : spec.studConfig
         : 'macizo',
       spacingCm: meta.supportsSpacing ? (spec.spacingCm > 0 ? spec.spacingCm : 60) : 0,
-      doubleInsulation: meta.supportsConfig ? spec.doubleInsulation : false,
+      doubleInsulation:
+        clearInteriorInsulation || !meta.supportsConfig ? false : spec.doubleInsulation,
+      ...(clearInteriorInsulation
+        ? {
+            insulationType: 'ninguna' as InsulationType,
+            insulationThicknessMm: 0,
+            insulationDensityKgM3: null,
+          }
+        : {}),
     });
   };
 
@@ -219,27 +485,516 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
 
   return (
     <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 bg-slate-50/70">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 bg-slate-50/70">
+        <div className="flex items-center gap-2 shrink-0">
           <Layers className="w-4 h-4 text-blue-700" />
-          <h2 className="font-display text-base font-bold uppercase tracking-wide text-slate-900">
+          <h2 className="font-display text-base font-bold uppercase tracking-wide text-slate-900 whitespace-nowrap">
             Parámetros del detalle
           </h2>
         </div>
-        <button
-          type="button"
-          onClick={() => onChange({ ...PRESET_ASSEMBLIES[0].spec, id: spec.id })}
-          className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <RotateCcw className="w-3 h-3" />
-          Restablecer
-        </button>
+
+        <div className="inline-flex rounded border border-slate-200 bg-white p-0.5 shrink-0" role="tablist" aria-label="Modo de configuración">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'listados'}
+            onClick={() => handleModeChange('listados')}
+            className={`px-2 py-1 text-[11px] font-semibold rounded-sm whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              mode === 'listados'
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            Materiales listados
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'libres'}
+            onClick={() => handleModeChange('libres')}
+            className={`px-2 py-1 text-[11px] font-semibold rounded-sm whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              mode === 'libres'
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            Capas libres
+          </button>
+        </div>
       </div>
 
+      {mode === 'libres' ? (
+        <div className="p-4 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800">
+                Capas ({freeLayers.length})
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                De Cara A (Interior) a Cara B (Exterior). Sin límite de capas.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => updateFreeLayers([...freeLayers].reverse())}
+                disabled={freeLayers.length < 2}
+                title="Invertir orden de las capas (A ↔ B)"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ArrowLeftRight className="w-3 h-3" />
+                Invertir
+              </button>
+              <button
+                type="button"
+                onClick={() => updateFreeLayers(buildFreeLayersFromSpec(spec))}
+                title="Reemplazar con las capas actuales de Materiales listados"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Desde listados
+              </button>
+            </div>
+          </div>
+
+          {freeLayers.length === 0 ? (
+            <p className="text-xs text-slate-400 italic py-4 text-center border border-dashed border-slate-200 rounded">
+              Sin capas. Pulsa «Agregar capa» para comenzar.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {freeLayers.map((layer, idx) => {
+                const hatchMeta = FREE_LAYER_HATCH_MAP[layer.hatch];
+                const isCavity = isCavityHatch(layer.hatch);
+                const cavityChildren = layer.children ?? [];
+                const usedMm = getCavityUsedMm(layer);
+                const remainingMm = Math.round((layer.thicknessMm - usedMm) * 10) / 10;
+                const isOverfilled = usedMm > layer.thicknessMm;
+                const nextLayer = freeLayers[idx + 1];
+                const nextIsInsulation = Boolean(nextLayer && isInsulationHatch(nextLayer.hatch));
+                const nextFitsInCavity = Boolean(
+                  nextIsInsulation && nextLayer && nextLayer.thicknessMm <= remainingMm
+                );
+                const isDraggingThis = dragItem?.id === layer.id;
+                const slotBefore =
+                  hoverSlot?.layerId === layer.id && hoverSlot.position === 'before';
+                const slotAfter =
+                  hoverSlot?.layerId === layer.id && hoverSlot.position === 'after';
+                const cavityHover =
+                  hoverCavity?.cavityId === layer.id ? hoverCavity : null;
+
+                return (
+                  <div
+                    key={layer.id}
+                    draggable
+                    onDragStart={(e) => {
+                      setDragItem({ id: layer.id, parentCavityId: null });
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', layer.id);
+                    }}
+                    onDragEnd={clearDragState}
+                    onDragOver={(e) => {
+                      if (!dragItem || dragItem.id === layer.id) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                      setHoverSlot({ layerId: layer.id, position: pos });
+                      setHoverCavity(null);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                        if (hoverSlot?.layerId === layer.id) setHoverSlot(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (!dragItem || dragItem.id === layer.id) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+                      handleDropOnMainLayer(e, layer.id, pos);
+                    }}
+                    className={`relative bg-slate-50 border rounded p-2.5 space-y-2 transition-colors ${
+                      isDraggingThis
+                        ? 'opacity-50 border-blue-400'
+                        : 'border-slate-200'
+                    }`}
+                  >
+                    {slotBefore && (
+                      <div className="pointer-events-none absolute -top-1.5 left-1 right-1 h-0.5 rounded bg-blue-600" />
+                    )}
+                    {slotAfter && (
+                      <div className="pointer-events-none absolute -bottom-1.5 left-1 right-1 h-0.5 rounded bg-blue-600" />
+                    )}
+
+                    <div className="flex items-center gap-1">
+                      <span
+                        title="Arrastrar para reordenar o mover a cavidad"
+                        className="text-slate-400 hover:text-slate-600 cursor-grab active:cursor-grabbing shrink-0"
+                      >
+                        <GripVertical className="w-3.5 h-3.5" />
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-slate-500 w-6 shrink-0">
+                        C{idx + 1}
+                      </span>
+                      <input
+                        type="text"
+                        value={layer.name}
+                        onChange={(e) => handleUpdateFreeLayer(layer.id, { name: e.target.value })}
+                        placeholder={hatchMeta.defaultName}
+                        aria-label={`Nombre de capa ${idx + 1}`}
+                        className="flex-1 min-w-0 text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                      />
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleMoveFreeLayer(idx, -1)}
+                          disabled={idx === 0}
+                          title="Subir (acercar a Cara A)"
+                          className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMoveFreeLayer(idx, 1)}
+                          disabled={idx === freeLayers.length - 1}
+                          title="Bajar (acercar a Cara B)"
+                          className="p-1 text-slate-500 hover:text-slate-900 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicateFreeLayer(idx)}
+                          title="Duplicar capa"
+                          className="p-1 text-slate-500 hover:text-blue-700 cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveFreeLayer(layer.id)}
+                          title="Eliminar capa"
+                          className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-[minmax(0,1fr)_74px_66px] gap-1.5 items-end">
+                      <div>
+                        <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                          Material
+                        </label>
+                        <select
+                          aria-label={`Material de capa ${idx + 1}`}
+                          value={layer.hatch}
+                          onChange={(e) =>
+                            handleUpdateFreeLayer(layer.id, {
+                              hatch: e.target.value as FreeLayerHatch,
+                            })
+                          }
+                          className="w-full min-w-0 text-[11px] font-medium text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                        >
+                          {FREE_LAYER_HATCH_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                          Espesor (mm)
+                        </label>
+                        <input
+                          type="number"
+                          min={0.5}
+                          max={1000}
+                          step="any"
+                          aria-label={`Espesor de capa ${idx + 1}`}
+                          value={layer.thicknessMm}
+                          onChange={(e) =>
+                            handleUpdateFreeLayer(layer.id, {
+                              thicknessMm: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full font-mono text-[11px] font-medium text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          className="block text-[10px] font-medium text-slate-500 mb-0.5"
+                          title="Conductividad térmica λ (W/m·K)"
+                        >
+                          λ (W/mK)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.001"
+                          placeholder="—"
+                          disabled={layer.hatch === 'air'}
+                          aria-label={`Lambda de capa ${idx + 1}`}
+                          value={layer.hatch === 'air' ? '' : (layer.lambdaWmK ?? '')}
+                          onChange={(e) =>
+                            handleUpdateFreeLayer(layer.id, {
+                              lambdaWmK: e.target.value === '' ? null : Math.max(0, Number(e.target.value)),
+                            })
+                          }
+                          className="w-full font-mono text-[11px] text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Preset thickness quick-picks for steel_stud, wood_stud, and brick (concrete stays free) */}
+                    {hatchMeta?.typicalThicknessesMm && hatchMeta.typicalThicknessesMm.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {hatchMeta.typicalThicknessesMm.map((mm) => (
+                          <button
+                            key={mm}
+                            type="button"
+                            onClick={() => handleUpdateFreeLayer(layer.id, { thicknessMm: mm })}
+                            className={`px-2 py-0.5 text-[10px] font-mono rounded border cursor-pointer whitespace-nowrap shrink-0 ${
+                              layer.thicknessMm === mm
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
+                            }`}
+                          >
+                            {mm}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Cavity option & insulation drop zone */}
+                    {isCavity && (
+                      <div className="pt-1.5 border-t border-slate-200/80 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(layer.allowCavity)}
+                              onChange={(e) => handleToggleAllowCavity(layer.id, e.target.checked)}
+                              className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                            />
+                            <span>Permitir aislante dentro de esta cavidad</span>
+                          </label>
+
+                          {nextIsInsulation && nextLayer && (
+                            <button
+                              type="button"
+                              onClick={() => handleInsertNextIntoCavity(idx)}
+                              disabled={!nextFitsInCavity}
+                              title={
+                                nextFitsInCavity
+                                  ? `Meter «${nextLayer.name}» (${nextLayer.thicknessMm} mm) dentro de esta cavidad`
+                                  : `No cabe (${nextLayer.thicknessMm} mm > ${Math.max(0, remainingMm)} mm libres)`
+                              }
+                              className="px-2 py-0.5 text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 disabled:opacity-45 disabled:text-slate-500 disabled:bg-slate-100 disabled:border-slate-200 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                            >
+                              {nextFitsInCavity
+                                ? `Meter siguiente (${nextLayer.thicknessMm} mm)`
+                                : `Siguiente no cabe (${nextLayer.thicknessMm} mm)`}
+                            </button>
+                          )}
+                        </div>
+
+                        {(layer.allowCavity || cavityChildren.length > 0 || dragItem) && (
+                          <div
+                            onDragOver={(e) => {
+                              if (!dragItem || dragItem.id === layer.id) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              const check = getCavityDropCheck(layer, dragItem);
+                              e.dataTransfer.dropEffect = check.status === 'valid' ? 'move' : 'none';
+                              setHoverSlot(null);
+                              setHoverCavity({ cavityId: layer.id, ...check });
+                            }}
+                            onDragLeave={(e) => {
+                              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                                if (hoverCavity?.cavityId === layer.id) setHoverCavity(null);
+                              }
+                            }}
+                            onDrop={(e) => handleDropOnCavity(e, layer)}
+                            className={`rounded border border-dashed p-2 space-y-1.5 transition-colors ${
+                              cavityHover?.status === 'valid'
+                                ? 'bg-emerald-50 border-emerald-500'
+                                : cavityHover?.status === 'invalid-type' ||
+                                  cavityHover?.status === 'invalid-fit'
+                                ? 'bg-red-50 border-red-400'
+                                : 'bg-white/80 border-slate-300'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[10px]">
+                              <span
+                                className={
+                                  cavityHover?.status === 'valid'
+                                    ? 'font-semibold text-emerald-700'
+                                    : cavityHover?.status === 'invalid-type' ||
+                                      cavityHover?.status === 'invalid-fit'
+                                    ? 'font-semibold text-red-700'
+                                    : 'font-medium text-slate-500'
+                                }
+                              >
+                                {cavityHover
+                                  ? cavityHover.message
+                                  : 'Interior cavidad — arrastra aislantes aquí'}
+                              </span>
+                              <span
+                                className={`font-mono tabular-nums whitespace-nowrap ${
+                                  isOverfilled ? 'text-red-600 font-semibold' : 'text-slate-500'
+                                }`}
+                              >
+                                {usedMm}/{layer.thicknessMm} mm
+                              </span>
+                            </div>
+
+                            {cavityChildren.length > 0 && (
+                              <div className="space-y-1.5">
+                                {cavityChildren.map((child) => (
+                                  <div
+                                    key={child.id}
+                                    draggable
+                                    onDragStart={(e) => {
+                                      e.stopPropagation();
+                                      setDragItem({ id: child.id, parentCavityId: layer.id });
+                                      e.dataTransfer.effectAllowed = 'move';
+                                      e.dataTransfer.setData('text/plain', child.id);
+                                    }}
+                                    onDragEnd={clearDragState}
+                                    className={`bg-amber-50/60 border rounded px-2 py-1.5 space-y-1 ${
+                                      dragItem?.id === child.id
+                                        ? 'opacity-50 border-amber-400'
+                                        : 'border-amber-200'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-1">
+                                      <GripVertical className="w-3 h-3 text-amber-500 cursor-grab shrink-0" />
+                                      <input
+                                        type="text"
+                                        value={child.name}
+                                        onChange={(e) =>
+                                          handleUpdateCavityChild(layer.id, child.id, {
+                                            name: e.target.value,
+                                          })
+                                        }
+                                        className="flex-1 min-w-0 text-[11px] font-medium text-slate-900 bg-white border border-amber-200 rounded px-1.5 py-0.5 focus:outline-none focus:border-amber-500"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => handleMoveChildOut(layer.id, child.id)}
+                                        title="Sacar de la cavidad"
+                                        className="px-1.5 py-0.5 text-[10px] font-medium text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                                      >
+                                        Sacar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveCavityChild(layer.id, child.id)}
+                                        title="Eliminar aislante"
+                                        className="p-0.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                    <div className="grid grid-cols-[minmax(0,1fr)_64px_56px] gap-1 items-center">
+                                      <select
+                                        value={child.hatch}
+                                        onChange={(e) =>
+                                          handleUpdateCavityChild(layer.id, child.id, {
+                                            hatch: e.target.value as FreeLayerHatch,
+                                          })
+                                        }
+                                        className="w-full min-w-0 text-[10px] font-medium text-slate-800 bg-white border border-amber-200 rounded px-1 py-0.5"
+                                      >
+                                        {FREE_LAYER_HATCH_OPTIONS.filter((o) =>
+                                          isInsulationHatch(o.value)
+                                        ).map((opt) => (
+                                          <option key={opt.value} value={opt.value}>
+                                            {opt.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={Math.max(1, layer.thicknessMm)}
+                                        step="any"
+                                        value={child.thicknessMm}
+                                        onChange={(e) =>
+                                          handleUpdateCavityChild(layer.id, child.id, {
+                                            thicknessMm: Math.max(0, Number(e.target.value) || 0),
+                                          })
+                                        }
+                                        className="w-full font-mono text-[10px] text-slate-900 bg-white border border-amber-200 rounded px-1 py-0.5"
+                                      />
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={10}
+                                        step="0.001"
+                                        placeholder="λ"
+                                        value={child.lambdaWmK ?? ''}
+                                        onChange={(e) =>
+                                          handleUpdateCavityChild(layer.id, child.id, {
+                                            lambdaWmK:
+                                              e.target.value === ''
+                                                ? null
+                                                : Math.max(0, Number(e.target.value)),
+                                          })
+                                        }
+                                        className="w-full font-mono text-[10px] text-slate-900 bg-white border border-amber-200 rounded px-1 py-0.5"
+                                      />
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {isOverfilled && (
+                              <p className="text-[10px] font-medium text-red-600">
+                                El espesor de aislantes ({usedMm} mm) supera la cavidad ({layer.thicknessMm} mm).
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleAddFreeLayer}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 border-dashed rounded hover:bg-blue-100 cursor-pointer transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Agregar capa
+          </button>
+        </div>
+      ) : (
       <div className="p-4 space-y-4">
         {/* Category */}
         <div>
-          <label className="block text-[11px] font-medium text-slate-600 mb-1">Categoría</label>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label className="block text-[11px] font-medium text-slate-600">Categoría</label>
+            <button
+              type="button"
+              onClick={() => onChange({ ...PRESET_ASSEMBLIES[0].spec, id: spec.id, mode: 'listados' })}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Restablecer
+            </button>
+          </div>
           <select
             value={spec.category}
             onChange={(e) => update('category', e.target.value as WallCategory)}
@@ -509,6 +1264,7 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }

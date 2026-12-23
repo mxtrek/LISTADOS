@@ -92,20 +92,35 @@ export function SavedAssemblies({
                 </div>
 
                 <div className="mt-2.5 space-y-1 text-xs text-slate-600">
-                  <div>
-                    <span className="font-medium text-slate-700">Núcleo:</span>{' '}
-                    {CORE_MAP[spec.coreType]?.shortLabel} {spec.coreDepthMm > 0 ? `${spec.coreDepthMm} mm` : ''}
-                  </div>
-                  <div>
-                    <span className="font-medium text-slate-700">Placas:</span>{' '}
-                    A: {formatBoardsSummary(spec.faceABoards)} · B: {formatBoardsSummary(spec.faceBBoards)}
-                  </div>
-                  <div>
-                    <span className="font-medium text-slate-700">Aislación:</span>{' '}
-                    {INSULATION_MAP[spec.insulationType]?.shortLabel}
-                    {spec.insulationThicknessMm > 0 ? ` ${spec.insulationThicknessMm} mm` : ''}
-                    {spec.eifsThicknessMm ? ` + EIFS ${spec.eifsThicknessMm} mm` : ''}
-                  </div>
+                  {spec.mode === 'libres' ? (
+                    <div>
+                      <span className="font-medium text-slate-700">Capas libres:</span>{' '}
+                      {(spec.freeLayers ?? []).length} capas
+                      {(spec.freeLayers ?? []).length > 0
+                        ? ` (${(spec.freeLayers ?? [])
+                            .slice(0, 4)
+                            .map((l) => `${l.name} ${l.thicknessMm}mm`)
+                            .join(' + ')}${(spec.freeLayers ?? []).length > 4 ? '…' : ''})`
+                        : ''}
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <span className="font-medium text-slate-700">Núcleo:</span>{' '}
+                        {CORE_MAP[spec.coreType]?.shortLabel} {spec.coreDepthMm > 0 ? `${spec.coreDepthMm} mm` : ''}
+                      </div>
+                      <div>
+                        <span className="font-medium text-slate-700">Placas:</span>{' '}
+                        A: {formatBoardsSummary(spec.faceABoards)} · B: {formatBoardsSummary(spec.faceBBoards)}
+                      </div>
+                      <div>
+                        <span className="font-medium text-slate-700">Aislación:</span>{' '}
+                        {INSULATION_MAP[spec.insulationType]?.shortLabel}
+                        {spec.insulationThicknessMm > 0 ? ` ${spec.insulationThicknessMm} mm` : ''}
+                        {spec.eifsThicknessMm ? ` + EIFS ${spec.eifsThicknessMm} mm` : ''}
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
