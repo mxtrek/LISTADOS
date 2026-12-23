@@ -71,16 +71,51 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
   const eifsFinishPx = eifsMm > 0 ? 7 : 0;
 
   const totalWallPx = faceATotalPx + corePx + faceBTotalPx + eifsPx + eifsFinishPx;
-  const wallHeight = 168;
+  const wallHeight = 162;
   const vbWidth = 680;
-  const vbHeight = 310;
+  const vbHeight = 320;
   const startX = (vbWidth - totalWallPx) / 2;
-  const wallTopY = 74;
+  const wallTopY = 76;
   const wallBottomY = wallTopY + wallHeight;
 
   const coreStartX = startX + faceATotalPx;
   const faceBStartX = coreStartX + corePx;
   const eifsStartX = faceBStartX + faceBTotalPx;
+  const endX = eifsStartX + eifsPx + eifsFinishPx;
+
+  // Architectural zig-zag break line geometry (top & bottom)
+  const breakOverhang = 18;
+  const breakPeakH = 11;
+  const breakHalfW = Math.min(13, Math.max(8, corePx * 0.2));
+  const breakMidX = coreStartX + corePx / 2;
+  const coreY = wallTopY - breakPeakH - 2;
+  const coreH = wallHeight + (breakPeakH + 2) * 2;
+
+  const topBreakPts = [
+    [startX - breakOverhang, wallTopY],
+    [breakMidX - breakHalfW, wallTopY],
+    [breakMidX - breakHalfW * 0.42, wallTopY - breakPeakH],
+    [breakMidX + breakHalfW * 0.42, wallTopY + breakPeakH],
+    [breakMidX + breakHalfW, wallTopY],
+    [endX + breakOverhang, wallTopY],
+  ];
+  const bottomBreakPts = [
+    [startX - breakOverhang, wallBottomY],
+    [breakMidX - breakHalfW, wallBottomY],
+    [breakMidX - breakHalfW * 0.42, wallBottomY - breakPeakH],
+    [breakMidX + breakHalfW * 0.42, wallBottomY + breakPeakH],
+    [breakMidX + breakHalfW, wallBottomY],
+    [endX + breakOverhang, wallBottomY],
+  ];
+  const formatPts = (pts: number[][]) => pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const clipPolygonPts = [
+    [startX - 2, wallTopY],
+    ...topBreakPts.slice(1, -1),
+    [endX + 2, wallTopY],
+    [endX + 2, wallBottomY],
+    ...bottomBreakPts.slice(1, -1).reverse(),
+    [startX - 2, wallBottomY],
+  ];
 
   const faceAMm = Math.round(spec.faceABoards.reduce((s, b) => s + b.thicknessMm, 0) * 10) / 10;
   const faceBMm = Math.round(spec.faceBBoards.reduce((s, b) => s + b.thicknessMm, 0) * 10) / 10;
@@ -121,7 +156,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
       const x = cursorX;
       cursorX += w;
 
-      const labelY = 28 + idx * 14;
+      const labelY = 22 + idx * 14;
       const centerLayerX = x + w / 2;
       const anchor = side === 'A' ? 'end' : 'start';
       const leaderEndX = side === 'A' ? startX - 18 : eifsStartX + eifsPx + eifsFinishPx + 18;
@@ -214,11 +249,11 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
     if (spec.coreType === 'hormigon') {
       return (
         <g>
-          <rect x={coreStartX} y={wallTopY} width={corePx} height={wallHeight} fill="url(#hatch-concrete)" stroke="#334155" strokeWidth={1.2} />
+          <rect x={coreStartX} y={coreY} width={corePx} height={coreH} fill="url(#hatch-concrete)" stroke="#334155" strokeWidth={1.2} />
           {[coreStartX + 12, coreStartX + corePx - 12].map((rx, i) => (
             <g key={i}>
-              <line x1={rx} y1={wallTopY + 4} x2={rx} y2={wallBottomY - 4} stroke="#475569" strokeWidth={1} strokeDasharray="4 3" />
-              {[32, 84, 136].map((ry) => (
+              <line x1={rx} y1={coreY} x2={rx} y2={coreY + coreH} stroke="#475569" strokeWidth={1} strokeDasharray="4 3" />
+              {[32, 81, 130].map((ry) => (
                 <circle key={ry} cx={rx} cy={wallTopY + ry} r={2.2} fill="#1e293b" />
               ))}
             </g>
@@ -229,14 +264,14 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
 
     if (spec.coreType === 'albanileria') {
       return (
-        <rect x={coreStartX} y={wallTopY} width={corePx} height={wallHeight} fill="url(#hatch-brick)" stroke="#7c2d12" strokeWidth={1.2} />
+        <rect x={coreStartX} y={coreY} width={corePx} height={coreH} fill="url(#hatch-brick)" stroke="#7c2d12" strokeWidth={1.2} />
       );
     }
 
     if (spec.coreType === 'bloque_hormigon') {
       return (
         <g>
-          <rect x={coreStartX} y={wallTopY} width={corePx} height={wallHeight} fill="url(#hatch-concrete)" stroke="#334155" strokeWidth={1.2} />
+          <rect x={coreStartX} y={coreY} width={corePx} height={coreH} fill="url(#hatch-concrete)" stroke="#334155" strokeWidth={1.2} />
           {[18, 70, 122].map((cy) => (
             <rect
               key={cy}
@@ -258,9 +293,9 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
       const epsSide = Math.max(16, corePx * 0.25);
       return (
         <g>
-          <rect x={coreStartX} y={wallTopY} width={epsSide} height={wallHeight} fill="url(#hatch-eps)" stroke="#0284c7" strokeWidth={1} />
-          <rect x={coreStartX + epsSide} y={wallTopY} width={corePx - epsSide * 2} height={wallHeight} fill="url(#hatch-concrete)" stroke="#334155" strokeWidth={1.1} />
-          <rect x={coreStartX + corePx - epsSide} y={wallTopY} width={epsSide} height={wallHeight} fill="url(#hatch-eps)" stroke="#0284c7" strokeWidth={1} />
+          <rect x={coreStartX} y={coreY} width={epsSide} height={coreH} fill="url(#hatch-eps)" stroke="#0284c7" strokeWidth={1} />
+          <rect x={coreStartX + epsSide} y={coreY} width={corePx - epsSide * 2} height={coreH} fill="url(#hatch-concrete)" stroke="#334155" strokeWidth={1.1} />
+          <rect x={coreStartX + corePx - epsSide} y={coreY} width={epsSide} height={coreH} fill="url(#hatch-eps)" stroke="#0284c7" strokeWidth={1} />
         </g>
       );
     }
@@ -270,9 +305,9 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
         <g>
           <rect
             x={coreStartX}
-            y={wallTopY}
+            y={coreY}
             width={corePx}
-            height={wallHeight}
+            height={coreH}
             fill={spec.insulationType === 'lana_roca' || spec.insulationType === 'lana_mineral' ? 'url(#hatch-wool)' : 'url(#hatch-eps)'}
             stroke={spec.coreType === 'panel_eps' ? '#0284c7' : '#475569'}
             strokeWidth={1.2}
@@ -291,9 +326,9 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
       return (
         <rect
           x={coreStartX}
-          y={wallTopY}
+          y={coreY}
           width={corePx}
-          height={wallHeight}
+          height={coreH}
           fill="url(#hatch-silicate)"
           stroke="#64748b"
           strokeWidth={1}
@@ -310,9 +345,9 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
       <g>
         <rect
           x={coreStartX}
-          y={wallTopY}
+          y={coreY}
           width={corePx}
-          height={wallHeight}
+          height={coreH}
           fill="#f8fafc"
           stroke="#475569"
           strokeWidth={1}
@@ -321,9 +356,9 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
         {hasInsulation && !isDouble && (
           <rect
             x={coreStartX + 1.5}
-            y={wallTopY + 1.5}
+            y={coreY + 1}
             width={Math.max(12, Math.min(corePx - 3, (spec.insulationThicknessMm / Math.max(spec.coreDepthMm, 1)) * corePx - 3))}
-            height={wallHeight - 3}
+            height={coreH - 2}
             fill={insFill}
             stroke={insStroke}
             strokeWidth={0.6}
@@ -334,9 +369,9 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           <>
             <rect
               x={coreStartX + 1.5}
-              y={wallTopY + 1.5}
+              y={coreY + 1}
               width={frameW - 3}
-              height={wallHeight - 3}
+              height={coreH - 2}
               fill={insFill}
               stroke={insStroke}
               strokeWidth={0.6}
@@ -345,9 +380,9 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             {spec.doubleInsulation && (
               <rect
                 x={coreStartX + frameW + gap + 1.5}
-                y={wallTopY + 1.5}
+                y={coreY + 1}
                 width={frameW - 3}
-                height={wallHeight - 3}
+                height={coreH - 2}
                 fill={insFill}
                 stroke={insStroke}
                 strokeWidth={0.6}
@@ -402,7 +437,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
 
   const renderDimSegment = (x1: number, x2: number, y: number, label: string, highlight = false) => {
     const mid = (x1 + x2) / 2;
-    const stroke = highlight ? '#1d4ed8' : '#475569';
+    const stroke = highlight ? '#0f172a' : '#475569';
     return (
       <g>
         <line x1={x1} y1={y - 5} x2={x1} y2={y + 5} stroke={stroke} strokeWidth={0.9} />
@@ -417,7 +452,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           fontSize={highlight ? 10.5 : 9}
           fontFamily="IBM Plex Mono, monospace"
           fontWeight={highlight ? 600 : 500}
-          fill={highlight ? '#1d4ed8' : '#334155'}
+          fill={highlight ? '#0f172a' : '#334155'}
         >
           {label}
         </text>
@@ -431,12 +466,8 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
     <div className="bg-white border border-slate-200 rounded-md overflow-hidden print-card">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-200 bg-slate-50/70">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-mono text-xs font-semibold text-blue-700">
-            {spec.code || 'M-00'}
-          </span>
-          <span className="text-slate-300">·</span>
           <h2 className="font-display text-base font-bold uppercase tracking-wide text-slate-900 truncate">
-            Corte en planta (escantillón)
+            Corte en planta
           </h2>
         </div>
         <div className="flex items-center gap-1.5 no-print shrink-0">
@@ -463,7 +494,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
         <svg
           ref={svgRef}
           viewBox={`0 0 ${vbWidth} ${vbHeight}`}
-          className="w-full h-auto max-h-[290px] block"
+          className="w-full h-auto max-h-[305px] block"
           role="img"
           aria-label={`Corte constructivo en planta de ${spec.name}`}
         >
@@ -521,6 +552,9 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
               <circle cx="3" cy="3" r="1.4" fill="none" stroke="#0284c7" strokeWidth="0.6" strokeOpacity="0.7" />
               <circle cx="7.5" cy="7.5" r="1.4" fill="none" stroke="#0284c7" strokeWidth="0.6" strokeOpacity="0.7" />
             </pattern>
+            <clipPath id="wall-break-clip">
+              <polygon points={formatPts(clipPolygonPts)} />
+            </clipPath>
           </defs>
 
           {/* Subtle center axis */}
@@ -582,8 +616,10 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             Exterior / No expuesta
           </text>
 
-          {/* Core & insulation */}
-          {renderCore()}
+          {/* Core & insulation clipped cleanly to top & bottom zig-zag break lines */}
+          <g clipPath="url(#wall-break-clip)">
+            {renderCore()}
+          </g>
 
           {/* Face A & Face B layers */}
           {renderFaceLayers(spec.faceABoards, startX, faceAWidths, 'A')}
@@ -612,7 +648,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
               />
               <text
                 x={eifsStartX + eifsPx / 2}
-                y={wallTopY - 8}
+                y={wallTopY - 17}
                 textAnchor="middle"
                 fontSize={8.5}
                 fontFamily="IBM Plex Mono, monospace"
@@ -627,7 +663,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           {/* Core top label */}
           <text
             x={coreCalloutX}
-            y={wallTopY - 8}
+            y={wallTopY - 17}
             textAnchor="middle"
             fontSize={9}
             fontFamily="Public Sans, sans-serif"
@@ -640,7 +676,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           {spec.insulationType !== 'ninguna' && spec.insulationThicknessMm > 0 && (
             <text
               x={coreCalloutX}
-              y={wallBottomY + 13}
+              y={wallBottomY + 21}
               textAnchor="middle"
               fontSize={8.5}
               fontFamily="Public Sans, sans-serif"
@@ -652,24 +688,38 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
             </text>
           )}
 
-          {/* Dimension lines (cotas) */}
-          {faceATotalPx > 0 && renderDimSegment(startX, coreStartX, 266, `${faceAMm}`)}
-          {renderDimSegment(coreStartX, faceBStartX, 266, `${coreEffectiveMm}`)}
-          {faceBTotalPx > 0 && renderDimSegment(faceBStartX, eifsStartX, 266, `${faceBMm}`)}
-          {eifsMm > 0 && renderDimSegment(eifsStartX, eifsStartX + eifsPx + eifsFinishPx, 266, `${eifsMm + 5}`)}
+          {/* Top & bottom architectural zig-zag break lines */}
+          <polyline
+            points={formatPts(topBreakPts)}
+            fill="none"
+            stroke="#0f172a"
+            strokeWidth={1.25}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          <polyline
+            points={formatPts(bottomBreakPts)}
+            fill="none"
+            stroke="#0f172a"
+            strokeWidth={1.25}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
 
-          {/* Overall total dimension */}
+          {/* Dimension lines (cotas) */}
+          {faceATotalPx > 0 && renderDimSegment(startX, coreStartX, 274, `${faceAMm}`)}
+          {renderDimSegment(coreStartX, faceBStartX, 274, `${coreEffectiveMm}`)}
+          {faceBTotalPx > 0 && renderDimSegment(faceBStartX, eifsStartX, 274, `${faceBMm}`)}
+          {eifsMm > 0 && renderDimSegment(eifsStartX, endX, 274, `${eifsMm + 5}`)}
+
+          {/* Overall total dimension (black) */}
           {renderDimSegment(
             startX,
-            eifsStartX + eifsPx + eifsFinishPx,
-            290,
+            endX,
+            297,
             `e total = ${totalMm} mm`,
             true
           )}
-
-          {/* Top & bottom structural break symbols */}
-          <line x1={startX - 8} y1={wallTopY} x2={eifsStartX + eifsPx + eifsFinishPx + 8} y2={wallTopY} stroke="#1e293b" strokeWidth={0.9} />
-          <line x1={startX - 8} y1={wallBottomY} x2={eifsStartX + eifsPx + eifsFinishPx + 8} y2={wallBottomY} stroke="#1e293b" strokeWidth={0.9} />
         </svg>
       </div>
     </div>
