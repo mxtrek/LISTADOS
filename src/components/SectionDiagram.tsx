@@ -24,6 +24,7 @@ import {
   type CavityDropCheck,
   type FreeLayerRef,
 } from '../data/catalogOptions';
+import { resolveFreeModeOptions } from '../data/hygrothermal';
 
 interface SectionDiagramProps {
   spec: AssemblySpec;
@@ -99,6 +100,7 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
   const eifsMm = spec.eifsThicknessMm ?? 0;
 
   const isFreeMode = spec.mode === 'libres';
+  const isHygrothermalActive = isFreeMode && resolveFreeModeOptions(spec).hygrothermalCalc;
   const freeLayers: FreeLayer[] = isFreeMode ? spec.freeLayers ?? [] : [];
   const freeLayerVisualWidth = (mm: number, hatch: FreeLayerHatch): number => {
     const safeMm = Math.max(0, Number(mm) || 0);
@@ -121,13 +123,36 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
     ? Math.max(40, freeTotalPx)
     : faceATotalPx + corePx + faceBTotalPx + eifsPx + eifsFinishPx;
   const wallHeight = Math.round(176 * verticalScale);
-  const vbWidth = isFreeMode ? Math.max(720, totalWallPx + 310) : 720;
+  const freeCalloutLabels: string[] = [];
+  freeLayers.forEach((layer) => {
+    const layerName = (
+      layer.name.trim() ||
+      FREE_LAYER_HATCH_MAP[layer.hatch]?.defaultName ||
+      'Material'
+    ).slice(0, 34);
+    freeCalloutLabels.push(`${layerName} · ${layer.thicknessMm} mm`);
+    if (isCavityHatch(layer.hatch)) {
+      (layer.children ?? []).forEach((kid) => {
+        const kidName = (
+          kid.name.trim() ||
+          FREE_LAYER_HATCH_MAP[kid.hatch]?.defaultName ||
+          'Aislación'
+        ).slice(0, 34);
+        freeCalloutLabels.push(`${kidName} · ${kid.thicknessMm} mm`);
+      });
+    }
+  });
+  const freeCalloutCount = freeCalloutLabels.length;
+  const maxFreeLabelLen = freeCalloutLabels.reduce((m, s) => Math.max(m, s.length), 0);
+  const freeSideMargin = Math.max(220, Math.ceil(maxFreeLabelLen * 5.4 + 40));
+  const vbWidth = isFreeMode ? Math.max(760, totalWallPx + freeSideMargin * 2) : 720;
   const startX = (vbWidth - totalWallPx) / 2;
 
-  const freeLeftCount = Math.ceil(freeLayers.length / 2);
-  const freeRightCount = Math.floor(freeLayers.length / 2);
+  const freeLeftCount = Math.ceil(freeCalloutCount / 2);
+  const freeRightCount = Math.floor(freeCalloutCount / 2);
   const freeTopRows = Math.max(freeLeftCount, freeRightCount);
-  const wallTopY = isFreeMode ? Math.max(76, 36 + freeTopRows * 14) : 76;
+  const freeRowStep = 16;
+  const wallTopY = isFreeMode ? Math.max(82, 46 + freeTopRows * freeRowStep) : 76;
   const wallBottomY = wallTopY + wallHeight;
   const vbHeight = wallBottomY + 82;
 
@@ -480,7 +505,8 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
       const x = cursorX;
       cursorX += w;
 
-      const labelY = 22 + idx * 14;
+      const row = side === 'A' ? boards.length - 1 - idx : idx;
+      const labelY = 22 + row * 14;
       const centerLayerX = x + w / 2;
       const anchor = side === 'A' ? 'end' : 'start';
       const leaderEndX = side === 'A' ? startX - 18 : eifsStartX + eifsPx + eifsFinishPx + 18;
@@ -1383,7 +1409,7 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
             fontFamily="Public Sans, sans-serif"
             fill="#64748b"
           >
-            Interior / Expuesta
+            {isHygrothermalActive ? 'Interior' : 'Interior / Expuesta'}
           </text>
 
           {/* Interior relaxed person drinking coffee (Cara A) */}
@@ -1694,7 +1720,7 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
             fontFamily="Public Sans, sans-serif"
             fill="#64748b"
           >
-            Exterior / No expuesta
+            {isHygrothermalActive ? 'Exterior' : 'Exterior / No expuesta'}
           </text>
 
           {/* Exterior sun & cloud (Cara B) */}
@@ -2020,42 +2046,129 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
                 )}
               </g>
 
-              {/* Top callout leader lines for free layers */}
+              {/* Top callout leader lines for free layers (non-crossing orthogonal staircases, accurate material anchors, no C1/C2 prefix) */}
               {(() => {
+                interface FreeCallout {
+                  key: string;
+                  anchorX: number;
+                  anchorY: number;
+                  label: string;
+                  isChild: boolean;
+                }
+                const callouts: FreeCallout[] = [];
                 let cursorX = startX;
-                return freeLayers.map((layer, idx) => {
+                freeLayers.forEach((layer, idx) => {
                   const w = freeWidths[idx];
-                  const centerLayerX = cursorX + w / 2;
+                  const lx = cursorX;
+                  const centerLayerX = lx + w / 2;
                   cursorX += w;
-                  const onLeft = idx < freeLeftCount;
-                  const row = onLeft ? idx : freeLayers.length - 1 - idx;
-                  const labelY = 20 + row * 14;
-                  const leaderEndX = onLeft ? startX - 18 : endX + 18;
-                  const displayName = (layer.name.trim() || `Capa ${idx + 1}`).slice(0, 22);
-                  const kidMm = (layer.children ?? []).reduce(
-                    (s, c) => s + Math.max(0, Number(c.thicknessMm) || 0),
-                    0
-                  );
-                  const kidNote = kidMm > 0 ? ` (+${Math.round(kidMm * 10) / 10}mm aisl.)` : '';
+                  const isCav = isCavityHatch(layer.hatch);
+                  const kids = isCav ? layer.children ?? [] : [];
+                  const kidRects = kids.length > 0 ? getCavityKidRects(layer, lx, w) : [];
+                  const layerName = (
+                    layer.name.trim() ||
+                    FREE_LAYER_HATCH_MAP[layer.hatch]?.defaultName ||
+                    'Material'
+                  ).slice(0, 34);
+
+                  // Place structure/layer anchor dot directly on the actual drawn material
+                  let mainAnchorX = centerLayerX;
+                  let mainAnchorY = wallTopY + 14;
+                  if (layer.hatch === 'steel_stud') {
+                    mainAnchorX = kids.length > 0 ? lx + Math.max(w - 2.3, w * 0.5) : centerLayerX;
+                    mainAnchorY = kids.length > 0 ? wallTopY + 30 : wallTopY + 19.3;
+                  } else if (layer.hatch === 'wood_stud') {
+                    mainAnchorX = kids.length > 0 ? lx + Math.max(w - 3, w * 0.5) : centerLayerX;
+                    mainAnchorY = wallTopY + 31;
+                  } else if (layer.hatch === 'air') {
+                    mainAnchorX = kids.length > 0 ? lx + Math.max(w - 1, w * 0.5) : centerLayerX;
+                    mainAnchorY = kids.length > 0 ? wallTopY + 30 : wallTopY + 18;
+                  }
+
+                  callouts.push({
+                    key: `fl-lbl-${layer.id}`,
+                    anchorX: mainAnchorX,
+                    anchorY: mainAnchorY,
+                    label: `${layerName} · ${layer.thicknessMm} mm`,
+                    isChild: false,
+                  });
+
+                  // Place each nested insulation dot inside the batting/EPS band above the first stud (wallTopY + 13)
+                  kids.forEach((kid) => {
+                    const matched = kidRects.find((r) => r.kid.id === kid.id);
+                    const rawKidX = matched ? matched.x + matched.w / 2 : centerLayerX;
+                    const kidAnchorX = Math.min(rawKidX, mainAnchorX - 5);
+                    const kidName = (
+                      kid.name.trim() ||
+                      FREE_LAYER_HATCH_MAP[kid.hatch]?.defaultName ||
+                      'Aislación'
+                    ).slice(0, 34);
+                    callouts.push({
+                      key: `fl-lbl-${layer.id}-${kid.id}`,
+                      anchorX: Math.max(lx + 2, kidAnchorX),
+                      anchorY: wallTopY + 13,
+                      label: `${kidName} · ${kid.thicknessMm} mm`,
+                      isChild: true,
+                    });
+                  });
+                });
+
+                // Strict left-to-right sorting guarantees zero crossings when combined with staircase rows
+                callouts.sort((a, b) => a.anchorX - b.anchorX || a.anchorY - b.anchorY);
+
+                const leftCount = Math.ceil(callouts.length / 2);
+                const rightCount = callouts.length - leftCount;
+                const rowStep = 16;
+
+                return callouts.map((c, ci) => {
+                  const onLeft = ci < leftCount;
+                  // Left side: innermost (highest ci) at top (row 0), outermost (ci = 0) at bottom
+                  // Right side: innermost (ci = leftCount) at top (row 0), outermost (highest ci) at bottom
+                  const row = onLeft ? leftCount - 1 - ci : ci - leftCount;
+                  const maxRows = Math.max(leftCount, rightCount);
+                  const topPad = maxRows <= 1 ? 26 : 18;
+                  const labelY = topPad + row * rowStep;
+                  const leaderEndX = onLeft ? startX - 20 : endX + 20;
+                  const lineStroke = c.isChild ? '#d97706' : '#64748b';
+                  const dotFill = c.isChild ? '#b45309' : '#0f172a';
+                  const textFill = c.isChild ? '#b45309' : '#0f172a';
+                  const polyPts = `${c.anchorX.toFixed(1)},${c.anchorY.toFixed(1)} ${c.anchorX.toFixed(1)},${(labelY - 3).toFixed(1)} ${leaderEndX.toFixed(1)},${(labelY - 3).toFixed(1)}`;
                   return (
-                    <g key={`fl-lbl-${layer.id}`}>
+                    <g key={c.key}>
+                      {/* Subtle white halo keeps leader lines crisp over dark hatches */}
                       <polyline
-                        points={`${centerLayerX},${wallTopY + 6} ${centerLayerX},${labelY - 3} ${leaderEndX},${labelY - 3}`}
+                        points={polyPts}
                         fill="none"
-                        stroke="#64748b"
-                        strokeWidth={0.75}
+                        stroke="#ffffff"
+                        strokeWidth={2.4}
+                        strokeOpacity={0.85}
+                        strokeLinejoin="round"
                       />
-                      <circle cx={centerLayerX} cy={wallTopY + 6} r={1.8} fill="#0f172a" />
+                      <polyline
+                        points={polyPts}
+                        fill="none"
+                        stroke={lineStroke}
+                        strokeWidth={0.85}
+                        strokeLinejoin="round"
+                      />
+                      <circle
+                        cx={c.anchorX}
+                        cy={c.anchorY}
+                        r={2.3}
+                        fill={dotFill}
+                        stroke="#ffffff"
+                        strokeWidth={0.9}
+                      />
                       <text
-                        x={onLeft ? leaderEndX - 5 : leaderEndX + 5}
+                        x={onLeft ? leaderEndX - 6 : leaderEndX + 6}
                         y={labelY}
                         textAnchor={onLeft ? 'end' : 'start'}
-                        fontSize={9.2}
+                        fontSize={9}
                         fontFamily="Public Sans, sans-serif"
-                        fill="#0f172a"
+                        fill={textFill}
                         fontWeight={500}
                       >
-                        C{idx + 1} · {displayName} · {layer.thicknessMm} mm{kidNote}
+                        {c.label}
                       </text>
                     </g>
                   );
