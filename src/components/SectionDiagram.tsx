@@ -1,5 +1,15 @@
 import { useRef, useState } from 'react';
-import { Check, Copy, Download, Printer } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Download,
+  MoveVertical,
+  Printer,
+  RotateCcw,
+  SlidersHorizontal,
+} from 'lucide-react';
 import type { AssemblySpec, BoardLayer } from '../types/assembly';
 import {
   BOARD_MAP,
@@ -57,6 +67,14 @@ function coreVisualWidth(
 export function SectionDiagram({ spec }: SectionDiagramProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [showHatchOptions, setShowHatchOptions] = useState(false);
+  const [showVerticalOptions, setShowVerticalOptions] = useState(false);
+  const [insulationHatchScale, setInsulationHatchScale] = useState(1);
+  const [coreHatchScale, setCoreHatchScale] = useState(1);
+  const [boardHatchScale, setBoardHatchScale] = useState(1);
+  const [verticalScale, setVerticalScale] = useState(1);
+  const hasCustomHatchScale =
+    insulationHatchScale !== 1 || coreHatchScale !== 1 || boardHatchScale !== 1;
 
   const totalMm = computeTotalThicknessMm(spec);
   const coreOpt = CORE_MAP[spec.coreType];
@@ -72,12 +90,12 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
   const eifsFinishPx = eifsMm > 0 ? 7 : 0;
 
   const totalWallPx = faceATotalPx + corePx + faceBTotalPx + eifsPx + eifsFinishPx;
-  const wallHeight = 176;
+  const wallHeight = Math.round(176 * verticalScale);
   const vbWidth = 720;
-  const vbHeight = 334;
   const startX = (vbWidth - totalWallPx) / 2;
   const wallTopY = 76;
   const wallBottomY = wallTopY + wallHeight;
+  const vbHeight = wallBottomY + 82;
 
   const coreStartX = startX + faceATotalPx;
   const faceBStartX = coreStartX + corePx;
@@ -312,21 +330,115 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
     </g>
   );
 
+  const renderBattingInsulation = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    strokeColor = '#b45309',
+    bgFill = '#fffbeb'
+  ) => {
+    const pad = Math.min(1, w * 0.04);
+    const left = x + pad;
+    const right = x + w - pad;
+    const span = Math.max(6, right - left);
+
+    // Exact AutoCAD BATTING geometry: tangent teardrop loops spanning full cavity width
+    const rawR = span * 0.175 * insulationHatchScale;
+    const maxR = Math.max(2.6, Math.min(span * 0.25, 32));
+    const r = Math.max(1.8, Math.min(maxR, rawR));
+    const stretch = rawR > maxR ? rawR / maxR : 1;
+    const step = r * 1.04 * stretch; // half-cycle y distance; scales cleanly even at 2.4×
+    const cxL = left + r;
+    const cxR = right - r;
+    const dx = Math.max(0.5, cxR - cxL);
+    const dy = step;
+    const d = Math.hypot(dx, dy);
+    const cosA = Math.min(0.995, (2 * r) / d);
+    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+    const ux = dx / d;
+    const uy = dy / d;
+
+    // Outward unit normal at bottom-right tangent point of left circle
+    const nx = cosA * ux - sinA * uy;
+    const ny = cosA * uy + sinA * ux;
+
+    const parts: string[] = [];
+    let yCur = y - step * 2;
+    let isLeft = true;
+    const yEnd = y + h + step * 3;
+
+    while (yCur <= yEnd) {
+      if (isLeft) {
+        const txIn = cxL + r * nx;
+        const tyIn = yCur - r * ny;
+        const txOut = cxL + r * nx;
+        const tyOut = yCur + r * ny;
+        if (parts.length === 0) {
+          parts.push(`M ${txIn.toFixed(2)} ${tyIn.toFixed(2)}`);
+        } else {
+          parts.push(`L ${txIn.toFixed(2)} ${tyIn.toFixed(2)}`);
+        }
+        parts.push(`A ${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${txOut.toFixed(2)} ${tyOut.toFixed(2)}`);
+      } else {
+        const txIn = cxR - r * nx;
+        const tyIn = yCur - r * ny;
+        const txOut = cxR - r * nx;
+        const tyOut = yCur + r * ny;
+        parts.push(`L ${txIn.toFixed(2)} ${tyIn.toFixed(2)}`);
+        parts.push(`A ${r.toFixed(2)} ${r.toFixed(2)} 0 1 1 ${txOut.toFixed(2)} ${tyOut.toFixed(2)}`);
+      }
+      yCur += step;
+      isLeft = !isLeft;
+    }
+
+    const strokeW = Math.max(0.7, Math.min(1.05, span * 0.011));
+    const clipId = `batt-clip-${Math.round(x * 10)}-${Math.round(w * 10)}`;
+
+    return (
+      <g>
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={x} y={y} width={w} height={h} />
+          </clipPath>
+        </defs>
+        <rect x={x} y={y} width={w} height={h} fill={bgFill} />
+        <g clipPath={`url(#${clipId})`}>
+          <path
+            d={parts.join(' ')}
+            fill="none"
+            stroke={strokeColor}
+            strokeWidth={strokeW}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeOpacity={0.85}
+          />
+        </g>
+      </g>
+    );
+  };
+
   const renderCore = () => {
     const hasInsulation = spec.insulationType !== 'ninguna' && spec.insulationThicknessMm > 0;
     const isFoamIns = spec.insulationType === 'eps' || spec.insulationType === 'pir';
-    const insFill = isFoamIns ? 'url(#hatch-eps)' : 'url(#hatch-wool)';
-    const insStroke = isFoamIns ? '#0284c7' : '#d97706';
+    const insFill = 'url(#hatch-eps)';
+    const insStroke = '#0284c7';
 
     if (spec.coreType === 'hormigon') {
+      const rebarStart = 32;
+      const rebarEnd = wallHeight - 46;
+      const rebarCount = Math.max(3, Math.round((rebarEnd - rebarStart) / 49) + 1);
+      const rebarYs = Array.from({ length: rebarCount }, (_, idx) =>
+        rebarStart + ((rebarEnd - rebarStart) * idx) / Math.max(1, rebarCount - 1)
+      );
       return (
         <g>
           <rect x={coreStartX} y={coreY} width={corePx} height={coreH} fill="url(#hatch-concrete)" stroke="#334155" strokeWidth={1.2} />
           {[coreStartX + 12, coreStartX + corePx - 12].map((rx, i) => (
             <g key={i}>
               <line x1={rx} y1={coreY} x2={rx} y2={coreY + coreH} stroke="#475569" strokeWidth={1} strokeDasharray="4 3" />
-              {[32, 81, 130].map((ry) => (
-                <circle key={ry} cx={rx} cy={wallTopY + ry} r={2.2} fill="#1e293b" />
+              {rebarYs.map((ry, j) => (
+                <circle key={j} cx={rx} cy={wallTopY + ry} r={2.2} fill="#1e293b" />
               ))}
             </g>
           ))}
@@ -341,16 +453,23 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
     }
 
     if (spec.coreType === 'bloque_hormigon') {
+      const cellH = 32;
+      const cellStart = 18;
+      const cellEnd = wallHeight - 22 - cellH;
+      const cellCount = Math.max(3, Math.round((cellEnd - cellStart) / 52) + 1);
+      const cellYs = Array.from({ length: cellCount }, (_, idx) =>
+        cellStart + ((cellEnd - cellStart) * idx) / Math.max(1, cellCount - 1)
+      );
       return (
         <g>
           <rect x={coreStartX} y={coreY} width={corePx} height={coreH} fill="url(#hatch-concrete)" stroke="#334155" strokeWidth={1.2} />
-          {[18, 70, 122].map((cy) => (
+          {cellYs.map((cy, idx) => (
             <rect
-              key={cy}
+              key={idx}
               x={coreStartX + 14}
               y={wallTopY + cy}
               width={Math.max(16, corePx - 28)}
-              height={32}
+              height={cellH}
               rx={3}
               fill="#ffffff"
               stroke="#475569"
@@ -373,23 +492,45 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
     }
 
     if (spec.coreType === 'panel_eps' || spec.coreType === 'panel_sip') {
+      const isWoolPanel = spec.insulationType === 'lana_roca' || spec.insulationType === 'lana_mineral';
       return (
         <g>
-          <rect
-            x={coreStartX}
-            y={coreY}
-            width={corePx}
-            height={coreH}
-            fill={spec.insulationType === 'lana_roca' || spec.insulationType === 'lana_mineral' ? 'url(#hatch-wool)' : 'url(#hatch-eps)'}
-            stroke={spec.coreType === 'panel_eps' ? '#0284c7' : '#475569'}
-            strokeWidth={1.2}
-          />
-          {spec.coreType === 'panel_eps' && (
+          {isWoolPanel ? (
             <>
-              {renderStudC(coreStartX + 6, wallTopY + 52, 24, 22, false)}
-              {renderStudC(coreStartX + corePx - 6 - 24, wallTopY + 112, 24, 22, true)}
+              {renderBattingInsulation(coreStartX, coreY, corePx, coreH, '#b45309', '#fffbeb')}
+              <rect
+                x={coreStartX}
+                y={coreY}
+                width={corePx}
+                height={coreH}
+                fill="none"
+                stroke={spec.coreType === 'panel_eps' ? '#0284c7' : '#475569'}
+                strokeWidth={1.2}
+              />
             </>
+          ) : (
+            <rect
+              x={coreStartX}
+              y={coreY}
+              width={corePx}
+              height={coreH}
+              fill="url(#hatch-eps)"
+              stroke={spec.coreType === 'panel_eps' ? '#0284c7' : '#475569'}
+              strokeWidth={1.2}
+            />
           )}
+          {spec.coreType === 'panel_eps' && (() => {
+            const studH = 22;
+            const firstY = 52;
+            const lastY = Math.max(firstY + 60, wallHeight - 64);
+            const count = Math.max(2, Math.round((lastY - firstY) / 60) + 1);
+            return Array.from({ length: count }, (_, idx) => {
+              const yPos = wallTopY + firstY + ((lastY - firstY) * idx) / Math.max(1, count - 1);
+              const flip = idx % 2 === 1;
+              const xPos = flip ? coreStartX + corePx - 6 - 24 : coreStartX + 6;
+              return <g key={idx}>{renderStudC(xPos, yPos, 24, studH, flip)}</g>;
+            });
+          })()}
         </g>
       );
     }
@@ -401,7 +542,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           y={coreY}
           width={corePx}
           height={coreH}
-          fill="url(#hatch-silicate)"
+          fill="url(#hatch-silicate-core)"
           stroke="#64748b"
           strokeWidth={1}
         />
@@ -425,33 +566,46 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           strokeWidth={1}
         />
 
-        {hasInsulation && !isDouble && (
-          <rect
-            x={coreStartX + 1.5}
-            y={coreY + 1}
-            width={Math.max(12, Math.min(corePx - 3, (spec.insulationThicknessMm / Math.max(spec.coreDepthMm, 1)) * corePx - 3))}
-            height={coreH - 2}
-            fill={insFill}
-            stroke={insStroke}
-            strokeWidth={0.6}
-            strokeOpacity={0.7}
-          />
-        )}
+        {hasInsulation && !isDouble && (() => {
+          const insW = Math.max(
+            12,
+            Math.min(corePx - 3, (spec.insulationThicknessMm / Math.max(spec.coreDepthMm, 1)) * corePx - 3)
+          );
+          if (isFoamIns) {
+            return (
+              <rect
+                x={coreStartX + 1.5}
+                y={coreY + 1}
+                width={insW}
+                height={coreH - 2}
+                fill={insFill}
+                stroke={insStroke}
+                strokeWidth={0.6}
+                strokeOpacity={0.7}
+              />
+            );
+          }
+          return (
+            <g>
+              {renderBattingInsulation(coreStartX + 1.5, coreY + 1, insW, coreH - 2, '#b45309', '#fffbeb')}
+              <rect
+                x={coreStartX + 1.5}
+                y={coreY + 1}
+                width={insW}
+                height={coreH - 2}
+                fill="none"
+                stroke="#d97706"
+                strokeWidth={0.6}
+                strokeOpacity={0.55}
+              />
+            </g>
+          );
+        })()}
         {hasInsulation && isDouble && (
           <>
-            <rect
-              x={coreStartX + 1.5}
-              y={coreY + 1}
-              width={frameW - 3}
-              height={coreH - 2}
-              fill={insFill}
-              stroke={insStroke}
-              strokeWidth={0.6}
-              strokeOpacity={0.7}
-            />
-            {spec.doubleInsulation && (
+            {isFoamIns ? (
               <rect
-                x={coreStartX + frameW + gap + 1.5}
+                x={coreStartX + 1.5}
                 y={coreY + 1}
                 width={frameW - 3}
                 height={coreH - 2}
@@ -460,49 +614,101 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
                 strokeWidth={0.6}
                 strokeOpacity={0.7}
               />
+            ) : (
+              <g>
+                {renderBattingInsulation(coreStartX + 1.5, coreY + 1, frameW - 3, coreH - 2, '#b45309', '#fffbeb')}
+                <rect
+                  x={coreStartX + 1.5}
+                  y={coreY + 1}
+                  width={frameW - 3}
+                  height={coreH - 2}
+                  fill="none"
+                  stroke="#d97706"
+                  strokeWidth={0.6}
+                  strokeOpacity={0.55}
+                />
+              </g>
+            )}
+            {spec.doubleInsulation && (
+              isFoamIns ? (
+                <rect
+                  x={coreStartX + frameW + gap + 1.5}
+                  y={coreY + 1}
+                  width={frameW - 3}
+                  height={coreH - 2}
+                  fill={insFill}
+                  stroke={insStroke}
+                  strokeWidth={0.6}
+                  strokeOpacity={0.7}
+                />
+              ) : (
+                <g>
+                  {renderBattingInsulation(coreStartX + frameW + gap + 1.5, coreY + 1, frameW - 3, coreH - 2, '#b45309', '#fffbeb')}
+                  <rect
+                    x={coreStartX + frameW + gap + 1.5}
+                    y={coreY + 1}
+                    width={frameW - 3}
+                    height={coreH - 2}
+                    fill="none"
+                    stroke="#d97706"
+                    strokeWidth={0.6}
+                    strokeOpacity={0.55}
+                  />
+                </g>
+              )
             )}
           </>
         )}
 
-        {spec.coreType === 'acero' ? (
-          isDouble ? (
-            <>
-              {renderStudC(coreStartX + 1, wallTopY + 18, frameW - 2, 24, false)}
-              {renderStudC(coreStartX + 1, wallTopY + 134, frameW - 2, 24, false)}
-              {renderStudC(coreStartX + frameW + gap + 1, wallTopY + 18, frameW - 2, 24, true)}
-              {renderStudC(coreStartX + frameW + gap + 1, wallTopY + 134, frameW - 2, 24, true)}
-            </>
-          ) : isAlt ? (
-            <>
-              {renderStudC(coreStartX + 1, wallTopY + 18, corePx * 0.62, 22, false)}
-              {renderStudC(coreStartX + corePx - corePx * 0.62 - 1, wallTopY + 77, corePx * 0.62, 22, true)}
-              {renderStudC(coreStartX + 1, wallTopY + 136, corePx * 0.62, 22, false)}
-            </>
-          ) : (
-            <>
-              {renderStudC(coreStartX + 1, wallTopY + 18, corePx - 2, 24, false)}
-              {renderStudC(coreStartX + 1, wallTopY + 134, corePx - 2, 24, false)}
-            </>
-          )
-        ) : isDouble ? (
-          <>
-            {renderWoodStud(coreStartX + 1, wallTopY + 18, frameW - 2, 24)}
-            {renderWoodStud(coreStartX + 1, wallTopY + 134, frameW - 2, 24)}
-            {renderWoodStud(coreStartX + frameW + gap + 1, wallTopY + 18, frameW - 2, 24)}
-            {renderWoodStud(coreStartX + frameW + gap + 1, wallTopY + 134, frameW - 2, 24)}
-          </>
-        ) : isAlt ? (
-          <>
-            {renderWoodStud(coreStartX + 1, wallTopY + 17, corePx * 0.62, 24)}
-            {renderWoodStud(coreStartX + corePx * 0.38 - 1, wallTopY + 76, corePx * 0.62, 24)}
-            {renderWoodStud(coreStartX + 1, wallTopY + 135, corePx * 0.62, 24)}
-          </>
-        ) : (
-          <>
-            {renderWoodStud(coreStartX + 1, wallTopY + 18, corePx - 2, 26)}
-            {renderWoodStud(coreStartX + 1, wallTopY + 132, corePx - 2, 26)}
-          </>
-        )}
+        {(() => {
+          const studYsFor = (startOffset: number, studH: number, targetPitch: number, minCount: number) => {
+            const endOffset = wallHeight - 18 - studH;
+            const count = Math.max(minCount, Math.round((endOffset - startOffset) / targetPitch) + 1);
+            return Array.from({ length: count }, (_, idx) =>
+              wallTopY + startOffset + ((endOffset - startOffset) * idx) / Math.max(1, count - 1)
+            );
+          };
+
+          if (spec.coreType === 'acero') {
+            if (isDouble) {
+              return studYsFor(18, 24, 116, 2).map((yPos, idx) => (
+                <g key={idx}>
+                  {renderStudC(coreStartX + 1, yPos, frameW - 2, 24, false)}
+                  {renderStudC(coreStartX + frameW + gap + 1, yPos, frameW - 2, 24, true)}
+                </g>
+              ));
+            }
+            if (isAlt) {
+              return studYsFor(18, 22, 59, 3).map((yPos, idx) => {
+                const flip = idx % 2 === 1;
+                const xPos = flip ? coreStartX + corePx - corePx * 0.62 - 1 : coreStartX + 1;
+                return <g key={idx}>{renderStudC(xPos, yPos, corePx * 0.62, 22, flip)}</g>;
+              });
+            }
+            return studYsFor(18, 24, 116, 2).map((yPos, idx) => (
+              <g key={idx}>{renderStudC(coreStartX + 1, yPos, corePx - 2, 24, false)}</g>
+            ));
+          }
+
+          if (isDouble) {
+            return studYsFor(18, 24, 116, 2).map((yPos, idx) => (
+              <g key={idx}>
+                {renderWoodStud(coreStartX + 1, yPos, frameW - 2, 24)}
+                {renderWoodStud(coreStartX + frameW + gap + 1, yPos, frameW - 2, 24)}
+              </g>
+            ));
+          }
+          if (isAlt) {
+            return studYsFor(17, 24, 59, 3).map((yPos, idx) => {
+              const isOffset = idx % 2 === 1;
+              const xPos = isOffset ? coreStartX + corePx * 0.38 - 1 : coreStartX + 1;
+              return <g key={idx}>{renderWoodStud(xPos, yPos, corePx * 0.62, 24)}</g>;
+            });
+          }
+          return studYsFor(18, 26, 114, 2).map((yPos, idx) => (
+            <g key={idx}>{renderWoodStud(coreStartX + 1, yPos, corePx - 2, 26)}</g>
+          ));
+        })()}
       </g>
     );
   };
@@ -585,64 +791,260 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
         </div>
       </div>
 
+      {/* Collapsible drawing options: option first, control directly beneath */}
+      <div className="no-print divide-y divide-slate-200/80 border-b border-slate-200 bg-slate-50/40 text-xs">
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowHatchOptions((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-2 px-4 py-2 text-left text-slate-700 hover:bg-slate-100/70 transition-colors cursor-pointer"
+            aria-expanded={showHatchOptions}
+          >
+            <span className="inline-flex items-center gap-2">
+              {showHatchOptions ? (
+                <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+              )}
+              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+              <span className="font-medium">Cambiar escala hatch</span>
+            </span>
+            {hasCustomHatchScale && (
+              <span className="font-mono text-[11px] tabular-nums text-blue-700">
+                A {insulationHatchScale.toFixed(1)}× · N {coreHatchScale.toFixed(1)}× · P {boardHatchScale.toFixed(1)}×
+              </span>
+            )}
+          </button>
+
+          {showHatchOptions && (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 pb-2.5 pt-1 pl-9 bg-white/60 border-t border-slate-100">
+              <label className="flex items-center gap-2 text-slate-700 whitespace-nowrap">
+                <span className="font-medium">Aislante</span>
+                <input
+                  type="range"
+                  min={0.4}
+                  max={2.4}
+                  step={0.1}
+                  value={insulationHatchScale}
+                  onChange={(e) => setInsulationHatchScale(parseFloat(e.target.value))}
+                  className="w-20 h-1.5 accent-blue-700 cursor-pointer"
+                  aria-label="Escala hatch aislante"
+                />
+                <span className="font-mono text-[11px] tabular-nums text-slate-600 w-8 text-right">
+                  {insulationHatchScale.toFixed(1)}×
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2 text-slate-700 whitespace-nowrap">
+                <span className="font-medium">Núcleo</span>
+                <input
+                  type="range"
+                  min={0.4}
+                  max={2.4}
+                  step={0.1}
+                  value={coreHatchScale}
+                  onChange={(e) => setCoreHatchScale(parseFloat(e.target.value))}
+                  className="w-20 h-1.5 accent-blue-700 cursor-pointer"
+                  aria-label="Escala hatch núcleo"
+                />
+                <span className="font-mono text-[11px] tabular-nums text-slate-600 w-8 text-right">
+                  {coreHatchScale.toFixed(1)}×
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2 text-slate-700 whitespace-nowrap">
+                <span className="font-medium">Placas</span>
+                <input
+                  type="range"
+                  min={0.4}
+                  max={2.4}
+                  step={0.1}
+                  value={boardHatchScale}
+                  onChange={(e) => setBoardHatchScale(parseFloat(e.target.value))}
+                  className="w-20 h-1.5 accent-blue-700 cursor-pointer"
+                  aria-label="Escala hatch placas"
+                />
+                <span className="font-mono text-[11px] tabular-nums text-slate-600 w-8 text-right">
+                  {boardHatchScale.toFixed(1)}×
+                </span>
+              </label>
+
+              {hasCustomHatchScale && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInsulationHatchScale(1);
+                    setCoreHatchScale(1);
+                    setBoardHatchScale(1);
+                  }}
+                  className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Restablecer
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowVerticalOptions((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-2 px-4 py-2 text-left text-slate-700 hover:bg-slate-100/70 transition-colors cursor-pointer"
+            aria-expanded={showVerticalOptions}
+          >
+            <span className="inline-flex items-center gap-2">
+              {showVerticalOptions ? (
+                <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+              )}
+              <MoveVertical className="w-3.5 h-3.5 text-slate-500" />
+              <span className="font-medium">Aumentar desarrollo vertical</span>
+            </span>
+            {verticalScale !== 1 && (
+              <span className="font-mono text-[11px] tabular-nums text-blue-700">
+                {verticalScale.toFixed(1)}×
+              </span>
+            )}
+          </button>
+
+          {showVerticalOptions && (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 pb-2.5 pt-1 pl-9 bg-white/60 border-t border-slate-100">
+              <label className="flex items-center gap-2 text-slate-700 whitespace-nowrap">
+                <span className="font-medium">Desarrollo vertical</span>
+                <input
+                  type="range"
+                  min={1}
+                  max={2.2}
+                  step={0.1}
+                  value={verticalScale}
+                  onChange={(e) => setVerticalScale(parseFloat(e.target.value))}
+                  className="w-32 h-1.5 accent-blue-700 cursor-pointer"
+                  aria-label="Desarrollo vertical del corte en planta"
+                />
+                <span className="font-mono text-[11px] tabular-nums text-slate-600 w-8 text-right">
+                  {verticalScale.toFixed(1)}×
+                </span>
+              </label>
+
+              {verticalScale !== 1 && (
+                <button
+                  type="button"
+                  onClick={() => setVerticalScale(1)}
+                  className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Restablecer
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
       <div className="drafting-grid p-3 overflow-x-auto">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${vbWidth} ${vbHeight}`}
-          className="w-full h-auto max-h-[305px] block"
+          className="w-full h-auto block"
           role="img"
           aria-label={`Corte constructivo en planta de ${spec.name}`}
         >
           <defs>
-            <pattern id="hatch-gypsum" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <pattern id="hatch-gypsum" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform={`rotate(45) scale(${boardHatchScale})`}>
               <rect width="6" height="6" fill="#f1f5f9" />
               <line x1="0" y1="0" x2="0" y2="6" stroke="#94a3b8" strokeWidth="1" />
             </pattern>
-            <pattern id="hatch-gypsum-rf" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <pattern id="hatch-gypsum-rf" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform={`rotate(45) scale(${boardHatchScale})`}>
               <rect width="6" height="6" fill="#fef3c7" />
               <line x1="0" y1="0" x2="0" y2="6" stroke="#d97706" strokeWidth="1" />
             </pattern>
-            <pattern id="hatch-gypsum-rh" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <pattern id="hatch-gypsum-rh" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform={`rotate(45) scale(${boardHatchScale})`}>
               <rect width="6" height="6" fill="#ccfbf1" />
               <line x1="0" y1="0" x2="0" y2="6" stroke="#0d9488" strokeWidth="1" />
             </pattern>
-            <pattern id="hatch-cement" width="8" height="8" patternUnits="userSpaceOnUse">
+            <pattern id="hatch-cement" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform={`scale(${boardHatchScale})`}>
               <rect width="8" height="8" fill="#e2e8f0" />
               <circle cx="2" cy="2" r="0.8" fill="#64748b" />
               <circle cx="6" cy="5.5" r="0.7" fill="#475569" />
             </pattern>
-            <pattern id="hatch-silicate" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+            <pattern id="hatch-silicate" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform={`rotate(-45) scale(${boardHatchScale})`}>
               <rect width="6" height="6" fill="#e2e8f0" />
               <line x1="0" y1="0" x2="0" y2="6" stroke="#475569" strokeWidth="0.9" />
             </pattern>
-            <pattern id="hatch-wood" width="8" height="6" patternUnits="userSpaceOnUse">
+            <pattern id="hatch-silicate-core" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform={`rotate(-45) scale(${coreHatchScale})`}>
+              <rect width="6" height="6" fill="#e2e8f0" />
+              <line x1="0" y1="0" x2="0" y2="6" stroke="#475569" strokeWidth="0.9" />
+            </pattern>
+            <pattern id="hatch-wood" width="8" height="6" patternUnits="userSpaceOnUse" patternTransform={`scale(${boardHatchScale})`}>
               <rect width="8" height="6" fill="#f5e6cc" />
               <path d="M0 3 Q2 1 4 3 T8 3" fill="none" stroke="#b45309" strokeWidth="0.6" strokeOpacity="0.65" />
             </pattern>
-            <pattern id="hatch-ceramic" width="8" height="8" patternUnits="userSpaceOnUse">
+            <pattern id="hatch-ceramic" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform={`scale(${boardHatchScale})`}>
               <rect width="8" height="8" fill="#f1f5f9" />
               <line x1="0" y1="4" x2="8" y2="4" stroke="#64748b" strokeWidth="0.8" />
               <line x1="4" y1="0" x2="4" y2="4" stroke="#64748b" strokeWidth="0.8" />
             </pattern>
-            <pattern id="hatch-concrete" width="14" height="14" patternUnits="userSpaceOnUse">
-              <rect width="14" height="14" fill="#e2e8f0" />
-              <polygon points="2,3 5,2 4,6" fill="#64748b" fillOpacity="0.6" />
-              <polygon points="9,8 12,9 10,12" fill="#475569" fillOpacity="0.55" />
-              <circle cx="10" cy="3" r="0.7" fill="#334155" />
-              <circle cx="3" cy="11" r="0.8" fill="#334155" />
+            <pattern id="hatch-concrete" width="48" height="48" patternUnits="userSpaceOnUse" patternTransform={`scale(${coreHatchScale})`}>
+              <rect width="48" height="48" fill="#e6e9ee" />
+              {/* Outlined angular aggregate triangles (AutoCAD AR-CONC style) */}
+              <polygon points="5,4 13,6 8,12" fill="none" stroke="#334155" strokeWidth="0.72" strokeLinejoin="miter" />
+              <polygon points="27,3 33,8 25,11" fill="none" stroke="#334155" strokeWidth="0.7" strokeLinejoin="miter" />
+              <polygon points="40,12 45,7 44,15" fill="none" stroke="#475569" strokeWidth="0.68" strokeLinejoin="miter" />
+              <polygon points="15,17 22,15 19,23" fill="none" stroke="#334155" strokeWidth="0.72" strokeLinejoin="miter" />
+              <polygon points="31,20 39,23 33,29" fill="none" stroke="#334155" strokeWidth="0.75" strokeLinejoin="miter" />
+              <polygon points="3,25 10,30 3,33" fill="none" stroke="#475569" strokeWidth="0.7" strokeLinejoin="miter" />
+              <polygon points="21,31 26,28 25,35" fill="none" stroke="#475569" strokeWidth="0.65" strokeLinejoin="miter" />
+              <polygon points="40,34 46,38 39,41" fill="none" stroke="#334155" strokeWidth="0.7" strokeLinejoin="miter" />
+              <polygon points="10,38 18,41 12,46" fill="none" stroke="#334155" strokeWidth="0.72" strokeLinejoin="miter" />
+              <polygon points="28,39 34,38 31,44" fill="none" stroke="#475569" strokeWidth="0.65" strokeLinejoin="miter" />
+              {/* Small secondary stone chips */}
+              <polygon points="19,6 22,5 21,9" fill="none" stroke="#475569" strokeWidth="0.58" strokeLinejoin="miter" />
+              <polygon points="11,25 14,24 13,27" fill="none" stroke="#475569" strokeWidth="0.58" strokeLinejoin="miter" />
+              <polygon points="42,23 45,22 44,26" fill="none" stroke="#475569" strokeWidth="0.58" strokeLinejoin="miter" />
+              <polygon points="3,43 6,42 5,45" fill="none" stroke="#475569" strokeWidth="0.58" strokeLinejoin="miter" />
+              {/* Fine sand speckles */}
+              <circle cx="2" cy="2" r="0.6" fill="#334155" />
+              <circle cx="16" cy="2.5" r="0.55" fill="#475569" />
+              <circle cx="24" cy="6" r="0.55" fill="#334155" />
+              <circle cx="37" cy="4" r="0.65" fill="#334155" />
+              <circle cx="46" cy="3" r="0.55" fill="#475569" />
+              <circle cx="2" cy="14" r="0.55" fill="#475569" />
+              <circle cx="13" cy="13" r="0.6" fill="#334155" />
+              <circle cx="24" cy="15" r="0.5" fill="#475569" />
+              <circle cx="30" cy="14.5" r="0.6" fill="#334155" />
+              <circle cx="38" cy="16.5" r="0.55" fill="#475569" />
+              <circle cx="46.5" cy="18" r="0.6" fill="#334155" />
+              <circle cx="7" cy="19.5" r="0.65" fill="#334155" />
+              <circle cx="26" cy="22" r="0.55" fill="#475569" />
+              <circle cx="17" cy="27" r="0.55" fill="#334155" />
+              <circle cx="29" cy="32" r="0.6" fill="#334155" />
+              <circle cx="37" cy="31.5" r="0.55" fill="#475569" />
+              <circle cx="46" cy="30" r="0.55" fill="#334155" />
+              <circle cx="13" cy="33.5" r="0.6" fill="#475569" />
+              <circle cx="5" cy="37" r="0.55" fill="#334155" />
+              <circle cx="22" cy="39" r="0.6" fill="#334155" />
+              <circle cx="36" cy="44" r="0.55" fill="#475569" />
+              <circle cx="24" cy="45.5" r="0.6" fill="#334155" />
+              <circle cx="45" cy="45" r="0.6" fill="#334155" />
+              <circle cx="8" cy="46.5" r="0.5" fill="#475569" />
+              <circle cx="18" cy="11" r="0.5" fill="#475569" />
+              <circle cx="35" cy="10" r="0.5" fill="#334155" />
             </pattern>
-            <pattern id="hatch-brick" width="16" height="10" patternUnits="userSpaceOnUse">
+            <pattern id="hatch-brick" width="16" height="10" patternUnits="userSpaceOnUse" patternTransform={`scale(${coreHatchScale})`}>
               <rect width="16" height="10" fill="#fed7aa" />
               <line x1="0" y1="5" x2="16" y2="5" stroke="#9a3412" strokeWidth="0.8" />
               <line x1="8" y1="0" x2="8" y2="5" stroke="#9a3412" strokeWidth="0.8" />
               <line x1="0" y1="5" x2="0" y2="10" stroke="#9a3412" strokeWidth="0.8" />
               <line x1="16" y1="5" x2="16" y2="10" stroke="#9a3412" strokeWidth="0.8" />
             </pattern>
-            <pattern id="hatch-wool" width="14" height="10" patternUnits="userSpaceOnUse">
+            <pattern id="hatch-wool" width="14" height="10" patternUnits="userSpaceOnUse" patternTransform={`scale(${insulationHatchScale})`}>
               <rect width="14" height="10" fill="#fffbeb" />
               <path d="M0 5 Q3.5 0 7 5 T14 5" fill="none" stroke="#d97706" strokeWidth="0.9" strokeOpacity="0.7" />
             </pattern>
-            <pattern id="hatch-eps" width="10" height="10" patternUnits="userSpaceOnUse">
+            <pattern id="hatch-eps" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform={`scale(${insulationHatchScale})`}>
               <rect width="10" height="10" fill="#f0f9ff" />
               <circle cx="3" cy="3" r="1.4" fill="none" stroke="#0284c7" strokeWidth="0.6" strokeOpacity="0.7" />
               <circle cx="7.5" cy="7.5" r="1.4" fill="none" stroke="#0284c7" strokeWidth="0.6" strokeOpacity="0.7" />
@@ -689,7 +1091,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           </text>
 
           {/* Interior relaxed person drinking coffee (Cara A) */}
-          <g transform={`translate(${startX - 74}, ${wallTopY + 72})`} aria-hidden="true">
+          <g transform={`translate(${startX - 74}, ${Math.max(wallTopY + 72, wallTopY + wallHeight / 2 - 16)})`} aria-hidden="true">
             {/* Soft contact shadow & floor line */}
             <ellipse cx={-2} cy={84} rx={36} ry={2.4} fill="#e2e8f0" />
             <line x1={-46} y1={84} x2={44} y2={84} stroke="#cbd5e1" strokeWidth={1} strokeLinecap="round" />
@@ -1000,7 +1402,7 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           </text>
 
           {/* Exterior sun & cloud (Cara B) */}
-          <g transform={`translate(${endX + 66}, ${wallTopY + 114})`} aria-hidden="true">
+          <g transform={`translate(${endX + 66}, ${Math.max(wallTopY + 114, wallTopY + wallHeight / 2 + 26)})`} aria-hidden="true">
             {/* Sun rays */}
             {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
               const rad = (deg * Math.PI) / 180;
@@ -1131,16 +1533,16 @@ export function SectionDiagram({ spec }: SectionDiagramProps) {
           />
 
           {/* Dimension lines (cotas) */}
-          {faceATotalPx > 0 && renderDimSegment(startX, coreStartX, 289, `${faceAMm}`)}
-          {renderDimSegment(coreStartX, faceBStartX, 289, `${coreEffectiveMm}`)}
-          {faceBTotalPx > 0 && renderDimSegment(faceBStartX, eifsStartX, 289, `${faceBMm}`)}
-          {eifsMm > 0 && renderDimSegment(eifsStartX, endX, 289, `${eifsMm + 5}`)}
+          {faceATotalPx > 0 && renderDimSegment(startX, coreStartX, wallBottomY + 37, `${faceAMm}`)}
+          {renderDimSegment(coreStartX, faceBStartX, wallBottomY + 37, `${coreEffectiveMm}`)}
+          {faceBTotalPx > 0 && renderDimSegment(faceBStartX, eifsStartX, wallBottomY + 37, `${faceBMm}`)}
+          {eifsMm > 0 && renderDimSegment(eifsStartX, endX, wallBottomY + 37, `${eifsMm + 5}`)}
 
           {/* Overall total dimension (black) */}
           {renderDimSegment(
             startX,
             endX,
-            312,
+            wallBottomY + 60,
             `e total = ${totalMm} mm`,
             true
           )}
