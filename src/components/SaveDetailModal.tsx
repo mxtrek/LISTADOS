@@ -17,8 +17,8 @@ import {
 import { formatSdM, formatVaporMu, getLayerSdM } from '../data/ditecMaterials';
 import { estimateThermalPerformance } from '../data/thermalReference';
 import {
-  CHILE_CLIMATE_CITIES,
   computeHygrothermalAnalysis,
+  findCityOrMacro,
   resolveClimate,
   resolveFreeModeOptions,
 } from '../data/hygrothermal';
@@ -86,7 +86,7 @@ export function SaveDetailModal({
     [isFree, spec, climate]
   );
 
-  const selectedCity = CHILE_CLIMATE_CITIES.find((c) => c.id === climate.cityId);
+  const locationInfo = findCityOrMacro(climate.cityId);
   const categoryLabel =
     WALL_CATEGORY_OPTIONS.find((c) => c.value === spec.category)?.label ?? spec.category;
   const studConfigLabel =
@@ -374,7 +374,8 @@ export function SaveDetailModal({
                     </span>
                     <span className="text-slate-300">·</span>
                     <span className="font-mono text-slate-500">
-                      {selectedCity ? selectedCity.label : 'Personalizada'} (Ti {climate.tiC}°C/{climate.hriPct}% · Te {climate.teC}°C/{climate.hrePct}%)
+                      {locationInfo.label}
+                      {locationInfo.zoneLabel ? ` (${locationInfo.zoneLabel})` : ''} (Ti {climate.tiC}°C/{climate.hriPct}% · Te {climate.teC}°C/{climate.hrePct}%)
                     </span>
                   </div>
                 )}

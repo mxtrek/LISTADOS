@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
   CheckCircle2,
   Droplets,
   MapPin,
@@ -10,17 +11,27 @@ import {
 import type { AssemblySpec, HygrothermalClimate } from '../types/assembly';
 import { formatSdM, formatVaporMu } from '../data/ditecMaterials';
 import {
-  CHILE_CLIMATE_CITIES,
   DEFAULT_CLIMATE,
   computeHygrothermalAnalysis,
+  findCityOrMacro,
   resolveClimate,
   type GlaserInterface,
 } from '../data/hygrothermal';
+import {
+  OGUC_THERMAL_ZONES_2025,
+  OGUC_ZONE_MAP,
+  RES_1802_CITIES,
+  RES_1802_MACROZONAS,
+  type ThermalZoneCode,
+} from '../data/res1802Cities';
 
 interface HygrothermalPanelProps {
   spec: AssemblySpec;
   onClimateChange: (next: HygrothermalClimate) => void;
 }
+
+const RES_1802_PDF = `${import.meta.env.BASE_URL}assets/aistudio/Condiciones-de-Calculos-Condensacion_Res.-Ex.-1802_b647e515.pdf`;
+const DS15_OGUC_PDF = `${import.meta.env.BASE_URL}assets/aistudio/Modificacion-art-4110-OGUC_Reglamentacion-Termica_7381a9a5.pdf`;
 
 function GlaserChart({
   interfaces,
@@ -93,7 +104,6 @@ function GlaserChart({
       </div>
 
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto min-w-[420px] block">
-        {/* Horizontal gridlines & Y labels */}
         {yTicks.map((tick) => {
           const y = yFor(tick);
           return (
@@ -120,7 +130,6 @@ function GlaserChart({
           );
         })}
 
-        {/* Vertical interface guide lines */}
         {interfaces.map((pt, i) => {
           const x = xFor(i);
           return (
@@ -137,13 +146,8 @@ function GlaserChart({
           );
         })}
 
-        {/* Psat fill */}
         <path d={psatArea} fill="#1d4ed8" fillOpacity={0.07} />
-
-        {/* Psat curve */}
         <path d={psatPath} fill="none" stroke="#1d4ed8" strokeWidth={2} />
-
-        {/* Pv curve */}
         <path
           d={pvPath}
           fill="none"
@@ -152,12 +156,11 @@ function GlaserChart({
           strokeDasharray="5 3"
         />
 
-        {/* Points & X labels */}
         {interfaces.map((pt, i) => {
           const x = xFor(i);
           const yPsat = yFor(pt.psatPa);
           const yPv = yFor(pt.pvPa);
-          const label = i === 0 ? 'Int.' : i === totalIdx ? `Ext.` : `C${i}`;
+          const label = i === 0 ? 'Int.' : i === totalIdx ? 'Ext.' : `C${i}`;
           const showLabel =
             interfaces.length <= 12 ||
             i === 0 ||
@@ -211,7 +214,6 @@ function GlaserChart({
           );
         })}
 
-        {/* Axis labels */}
         <text
           x={padL - 38}
           y={padT + innerH / 2}
@@ -230,34 +232,82 @@ function GlaserChart({
 
 export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelProps) {
   const climate = resolveClimate(spec);
+  const [zoneFilter, setZoneFilter] = useState<'TODAS' | ThermalZoneCode>('TODAS');
   const result = useMemo(
     () => computeHygrothermalAnalysis(spec, climate),
     [spec, climate]
   );
 
-  const selectedCity = CHILE_CLIMATE_CITIES.find((c) => c.id === climate.cityId);
-  const isCustomCity = climate.cityId === 'custom' || !selectedCity;
-  const isModifiedFromPreset =
-    isCustomCity &&
-    (climate.tiC !== DEFAULT_CLIMATE.tiC ||
-      climate.hriPct !== DEFAULT_CLIMATE.hriPct ||
-      climate.teC !== DEFAULT_CLIMATE.teC ||
-      climate.hrePct !== DEFAULT_CLIMATE.hrePct);
+  const locationInfo = findCityOrMacro(climate.cityId);
+  const selectedCity = locationInfo.city;
+  const zoneReq = selectedCity ? OGUC_ZONE_MAP[selectedCity.zone] : null;
+  const meetsOgucU = zoneReq ? result.u <= zoneReq.maxUMuro : null;
 
-  const handleCitySelect = (cityId: string) => {
-    if (cityId === 'custom') {
+  const isDefaultSantiago =
+    climate.cityId === DEFAULT_CLIMATE.cityId &&
+    climate.tiC === DEFAULT_CLIMATE.tiC &&
+    climate.hriPct === DEFAULT_CLIMATE.hriPct &&
+    climate.teC === DEFAULT_CLIMATE.teC &&
+    climate.hrePct === DEFAULT_CLIMATE.hrePct;
+
+  const visibleCities = useMemo(
+    () =>
+      zoneFilter === 'TODAS'
+        ? RES_1802_CITIES
+        : RES_1802_CITIES.filter((c) => c.zone === zoneFilter),
+    [zoneFilter]
+  );
+
+  const visibleZones = useMemo(
+    () =>
+      zoneFilter === 'TODAS'
+        ? OGUC_THERMAL_ZONES_2025.map((z) => z.zone)
+        : [zoneFilter],
+    [zoneFilter]
+  );
+
+  const handleSelectLocation = (id: string) => {
+    if (id === 'custom') {
       onClimateChange({ ...climate, cityId: 'custom' });
       return;
     }
-    const preset = CHILE_CLIMATE_CITIES.find((c) => c.id === cityId);
-    if (!preset) return;
-    onClimateChange({
-      cityId: preset.id,
-      tiC: preset.tiC,
-      hriPct: preset.hriPct,
-      teC: preset.teC,
-      hrePct: preset.hrePct,
-    });
+    const city = RES_1802_CITIES.find((c) => c.id === id);
+    if (city) {
+      onClimateChange({
+        cityId: city.id,
+        tiC: city.tiC,
+        hriPct: city.hriPct,
+        teC: city.teC,
+        hrePct: city.hrePct,
+      });
+      return;
+    }
+    const macro = RES_1802_MACROZONAS.find((m) => m.id === id);
+    if (macro) {
+      onClimateChange({
+        cityId: macro.id,
+        tiC: DEFAULT_CLIMATE.tiC,
+        hriPct: DEFAULT_CLIMATE.hriPct,
+        teC: macro.teC,
+        hrePct: macro.hrePct,
+      });
+    }
+  };
+
+  const handleZoneFilterChange = (nextZone: 'TODAS' | ThermalZoneCode) => {
+    setZoneFilter(nextZone);
+    if (nextZone !== 'TODAS' && selectedCity && selectedCity.zone !== nextZone) {
+      const firstInZone = RES_1802_CITIES.find((c) => c.zone === nextZone);
+      if (firstInZone) {
+        onClimateChange({
+          cityId: firstInZone.id,
+          tiC: firstInZone.tiC,
+          hriPct: firstInZone.hriPct,
+          teC: firstInZone.teC,
+          hrePct: firstInZone.hrePct,
+        });
+      }
+    }
   };
 
   const handleNumberChange = (
@@ -276,18 +326,28 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
       [field]: clamped,
     };
 
-    const matchingCity = CHILE_CLIMATE_CITIES.find(
-      (c) =>
-        c.tiC === next.tiC &&
-        c.hriPct === next.hriPct &&
-        c.teC === next.teC &&
-        c.hrePct === next.hrePct
-    );
-    next.cityId = matchingCity ? matchingCity.id : 'custom';
+    const currentMatches =
+      selectedCity &&
+      selectedCity.tiC === next.tiC &&
+      selectedCity.hriPct === next.hriPct &&
+      selectedCity.teC === next.teC &&
+      selectedCity.hrePct === next.hrePct;
+
+    if (!currentMatches) {
+      const matchingMacro = RES_1802_MACROZONAS.find(
+        (m) =>
+          next.tiC === DEFAULT_CLIMATE.tiC &&
+          next.hriPct === DEFAULT_CLIMATE.hriPct &&
+          m.teC === next.teC &&
+          m.hrePct === next.hrePct
+      );
+      next.cityId = matchingMacro ? matchingMacro.id : 'custom';
+    }
     onClimateChange(next);
   };
 
   const handleResetClimate = () => {
+    setZoneFilter('TODAS');
     onClimateChange({ ...DEFAULT_CLIMATE });
   };
 
@@ -312,7 +372,14 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
         icon: CheckCircle2,
       };
 
-  const interstitialStatus = result.hasInterstitialCondensation
+  const interstitialStatus = result.interstitialExempt
+    ? {
+        label: 'Exento',
+        color: 'text-slate-700',
+        bg: 'border-slate-200 bg-slate-50',
+        icon: CheckCircle2,
+      }
+    : result.hasInterstitialCondensation
     ? {
         label: 'Condensa',
         color: 'text-red-700',
@@ -339,9 +406,10 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
             Higrotermia por cálculo · NCh 853 / NCh 1973
           </h2>
         </div>
-        <span className="font-mono text-[11px] text-slate-500 whitespace-nowrap">
-          {selectedCity ? `${selectedCity.label} (${selectedCity.zone})` : 'Condición personalizada'} ·
-          Ti {result.climate.tiC}°C / {result.climate.hriPct}% · Te {result.climate.teC}°C / {result.climate.hrePct}%
+        <span className="font-mono text-[11px] text-slate-500">
+          {locationInfo.label}
+          {locationInfo.zoneLabel ? ` (${locationInfo.zoneLabel})` : ''} · Ti {result.climate.tiC}°C /{' '}
+          {result.climate.hriPct}% · Te {result.climate.teC}°C / {result.climate.hrePct}%
         </span>
       </div>
 
@@ -361,10 +429,17 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
             </div>
             <div className="font-mono text-[10px] text-slate-500 mt-0.5">
               Rsi {result.rsi.toFixed(2)} · Rse {result.rse.toFixed(2)}
+              {zoneReq ? ` · mín. ${zoneReq.minRtMuro.toFixed(2)}` : ''}
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5">
+          <div
+            className={`border rounded-md px-3.5 py-2.5 ${
+              meetsOgucU === false
+                ? 'border-amber-200 bg-amber-50/35'
+                : 'border-slate-200 bg-white'
+            }`}
+          >
             <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-500">
               Valor U
             </div>
@@ -374,8 +449,18 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
               </span>
               <span className="font-mono text-[11px] text-slate-500">W/m²K</span>
             </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">
-              Transmitancia térmica (1/Rt)
+            <div
+              className={`text-[10px] font-medium mt-0.5 ${
+                meetsOgucU === true
+                  ? 'text-emerald-700'
+                  : meetsOgucU === false
+                  ? 'text-amber-700'
+                  : 'text-slate-500'
+              }`}
+            >
+              {zoneReq
+                ? `Zona ${zoneReq.zone}: ${meetsOgucU ? 'Cumple' : 'Excede'} U máx. ${zoneReq.maxUMuro.toFixed(2)}`
+                : 'Transmitancia térmica (1/Rt)'}
             </div>
           </div>
 
@@ -405,7 +490,9 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
               {interstitialStatus.label}
             </div>
             <div className="font-mono text-[10px] text-slate-600 mt-0.5 tabular-nums">
-              {result.hasInterstitialCondensation
+              {result.interstitialExempt
+                ? 'Barrera interior μ=∞ (Res. 1802 §1.3)'
+                : result.hasInterstitialCondensation
                 ? `${result.condensingInterfaces.length} ${
                     result.condensingInterfaces.length === 1 ? 'interfaz afectada' : 'interfaces afectadas'
                   }`
@@ -512,7 +599,9 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
                       {Math.round(row.pvOutPa)}
                     </td>
                     <td className="px-2.5 py-1.5 text-center font-semibold">
-                      {row.condensation ? (
+                      {result.interstitialExempt ? (
+                        <span className="text-slate-500">Exento</span>
+                      ) : row.condensation ? (
                         <span className="text-red-700">Condensa</span>
                       ) : (
                         <span className="text-emerald-700">OK</span>
@@ -526,26 +615,26 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
         )}
       </div>
 
-      {/* Bottom section: City and climate inputs */}
+      {/* Bottom section: Official Res. Ex. 1802 Anexo 1 cities & D.S. N° 15 zone */}
       <div className="px-4 py-3.5 border-t border-slate-200 bg-slate-50/70 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 text-blue-700 shrink-0" />
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800">
-              Ciudad y condiciones higrotérmicas de cálculo
+              Comuna / ciudad y condiciones de cálculo (Res. Ex. 1802)
             </h3>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-slate-500">
             <span className="inline-flex items-center gap-1">
               <Droplets className="w-3 h-3 text-blue-600" />
               Pvi {Math.round(result.pviPa)} Pa · Pve {Math.round(result.pvePa)} Pa
             </span>
-            {(isModifiedFromPreset || (selectedCity && selectedCity.id !== DEFAULT_CLIMATE.cityId)) && (
+            {!isDefaultSantiago && (
               <button
                 type="button"
                 onClick={handleResetClimate}
-                title="Restablecer a Santiago (valores por defecto)"
+                title="Restablecer a Santiago (Zona D · Res. Ex. 1802)"
                 className="inline-flex items-center gap-1 px-2 py-0.5 font-sans text-[11px] font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-100 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -555,25 +644,63 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+          <div>
+            <label
+              htmlFor="hygro-zone"
+              className="block text-[11px] font-medium text-slate-600 mb-1"
+            >
+              Zona térmica
+            </label>
+            <select
+              id="hygro-zone"
+              value={zoneFilter}
+              onChange={(e) => handleZoneFilterChange(e.target.value as 'TODAS' | ThermalZoneCode)}
+              className="w-full font-mono text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            >
+              <option value="TODAS">Todas (A–I)</option>
+              {OGUC_THERMAL_ZONES_2025.map((z) => (
+                <option key={z.zone} value={z.zone}>
+                  Zona {z.zone} (U≤{z.maxUMuro.toFixed(2)})
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="sm:col-span-2 lg:col-span-1">
             <label
               htmlFor="hygro-city"
               className="block text-[11px] font-medium text-slate-600 mb-1"
             >
-              Ciudad
+              Ciudad / comuna
             </label>
             <select
               id="hygro-city"
-              value={selectedCity ? selectedCity.id : 'custom'}
-              onChange={(e) => handleCitySelect(e.target.value)}
+              value={locationInfo.kind === 'custom' ? 'custom' : climate.cityId}
+              onChange={(e) => handleSelectLocation(e.target.value)}
               className="w-full text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
             >
-              {CHILE_CLIMATE_CITIES.map((city) => (
-                <option key={city.id} value={city.id}>
-                  {city.label} ({city.zone})
-                </option>
+              {visibleZones.map((z) => (
+                <optgroup key={z} label={`Zona ${z} (U máx. ${OGUC_ZONE_MAP[z].maxUMuro.toFixed(2)})`}>
+                  {visibleCities
+                    .filter((c) => c.zone === z)
+                    .map((city) => (
+                      <option key={city.id} value={city.id}>
+                        {city.label}
+                        {city.particularity ? ` [${city.zoneLabel}]` : ''} — {city.teC.toFixed(1)}°C / {city.hrePct}%
+                      </option>
+                    ))}
+                </optgroup>
               ))}
+              {zoneFilter === 'TODAS' && (
+                <optgroup label="Macrozonas Térmicas (Res. Ex. 1802)">
+                  {RES_1802_MACROZONAS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label} — {m.teC.toFixed(1)}°C / {m.hrePct}%
+                    </option>
+                  ))}
+                </optgroup>
+              )}
               <option value="custom">Personalizada</option>
             </select>
           </div>
@@ -626,7 +753,7 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
             <input
               id="hygro-te"
               type="number"
-              step="0.5"
+              step="0.1"
               min={-40}
               max={60}
               value={climate.teC}
@@ -652,6 +779,33 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
               onChange={(e) => handleNumberChange('hrePct', e.target.value)}
               className="w-full font-mono text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
             />
+          </div>
+        </div>
+
+        {/* Official source reference links */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 text-[11px] text-slate-500">
+          <span>
+            Interior norma: Ti 19 °C, HRi hasta 75% · Muro: Rsi 0,13 / Rse 0,04 m²K/W · φsicr 100% (moho 80%).
+          </span>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <a
+              href={RES_1802_PDF}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline"
+            >
+              Res. Ex. 1802
+              <ArrowUpRight className="w-3 h-3" />
+            </a>
+            <a
+              href={DS15_OGUC_PDF}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline"
+            >
+              D.S. N° 15 · Art. 4.1.10 OGUC
+              <ArrowUpRight className="w-3 h-3" />
+            </a>
           </div>
         </div>
       </div>

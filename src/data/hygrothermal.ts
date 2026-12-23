@@ -1,32 +1,16 @@
 import type { AssemblySpec, FreeModeOptions, HygrothermalClimate } from '../types/assembly';
 import { getAirCavityResistance, getLayerSdM } from './ditecMaterials';
+import {
+  LEGACY_CITY_ID_MAP,
+  RES_1802_CITIES,
+  RES_1802_CITY_MAP,
+  RES_1802_INDOOR_DEFAULTS,
+  RES_1802_MACROZONAS,
+  type ClimateCityPreset,
+} from './res1802Cities';
 
-export interface ClimateCityPreset {
-  id: string;
-  label: string;
-  zone: string;
-  tiC: number;
-  hriPct: number;
-  teC: number;
-  hrePct: number;
-  note: string;
-}
-
-export const CHILE_CLIMATE_CITIES: ClimateCityPreset[] = [
-  { id: 'arica', label: 'Arica', zone: 'Z1', tiC: 20, hriPct: 60, teC: 14.0, hrePct: 78, note: 'Mes crítico invierno' },
-  { id: 'antofagasta', label: 'Antofagasta', zone: 'Z1', tiC: 20, hriPct: 60, teC: 12.2, hrePct: 78, note: 'Mes crítico invierno' },
-  { id: 'la_serena', label: 'La Serena', zone: 'Z2', tiC: 20, hriPct: 60, teC: 9.2, hrePct: 85, note: 'Mes crítico invierno' },
-  { id: 'valparaiso', label: 'Valparaíso / Viña del Mar', zone: 'Z2', tiC: 20, hriPct: 60, teC: 9.5, hrePct: 82, note: 'Mes crítico invierno' },
-  { id: 'santiago', label: 'Santiago', zone: 'Z3', tiC: 20, hriPct: 60, teC: 4.0, hrePct: 85, note: 'Mes crítico invierno' },
-  { id: 'rancagua', label: 'Rancagua', zone: 'Z3', tiC: 20, hriPct: 60, teC: 3.5, hrePct: 88, note: 'Mes crítico invierno' },
-  { id: 'talca', label: 'Talca', zone: 'Z4', tiC: 20, hriPct: 60, teC: 3.2, hrePct: 89, note: 'Mes crítico invierno' },
-  { id: 'concepcion', label: 'Concepción', zone: 'Z4', tiC: 20, hriPct: 60, teC: 6.2, hrePct: 88, note: 'Mes crítico invierno' },
-  { id: 'temuco', label: 'Temuco', zone: 'Z5', tiC: 20, hriPct: 60, teC: 3.6, hrePct: 90, note: 'Mes crítico invierno' },
-  { id: 'valdivia', label: 'Valdivia', zone: 'Z5', tiC: 20, hriPct: 60, teC: 4.2, hrePct: 92, note: 'Mes crítico invierno' },
-  { id: 'puerto_montt', label: 'Puerto Montt', zone: 'Z5', tiC: 20, hriPct: 60, teC: 4.5, hrePct: 90, note: 'Mes crítico invierno' },
-  { id: 'coyhaique', label: 'Coyhaique', zone: 'Z7', tiC: 20, hriPct: 60, teC: 0.2, hrePct: 88, note: 'Mes crítico invierno' },
-  { id: 'punta_arenas', label: 'Punta Arenas', zone: 'Z7', tiC: 20, hriPct: 60, teC: -0.6, hrePct: 86, note: 'Mes crítico invierno' },
-];
+export type { ClimateCityPreset };
+export const CHILE_CLIMATE_CITIES: ClimateCityPreset[] = RES_1802_CITIES;
 
 export const DEFAULT_FREE_MODE_OPTIONS: FreeModeOptions = {
   verifyFire: false,
@@ -36,11 +20,11 @@ export const DEFAULT_FREE_MODE_OPTIONS: FreeModeOptions = {
 };
 
 export const DEFAULT_CLIMATE: HygrothermalClimate = {
-  cityId: 'santiago',
-  tiC: 20,
-  hriPct: 60,
-  teC: 4.0,
-  hrePct: 85,
+  cityId: 'd_santiago',
+  tiC: RES_1802_INDOOR_DEFAULTS.tiC, // 19 °C (Res. Ex. 1802 §1.2)
+  hriPct: RES_1802_INDOOR_DEFAULTS.hriPct, // 75% (Res. Ex. 1802 §1.2)
+  teC: 2.2, // Santiago Zona D (Res. Ex. 1802 Anexo 1)
+  hrePct: 92, // Santiago Zona D (Res. Ex. 1802 Anexo 1)
 };
 
 export function resolveFreeModeOptions(spec: AssemblySpec): FreeModeOptions {
@@ -53,7 +37,38 @@ export function resolveFreeModeOptions(spec: AssemblySpec): FreeModeOptions {
 }
 
 export function resolveClimate(spec: AssemblySpec): HygrothermalClimate {
-  return spec.climate ?? DEFAULT_CLIMATE;
+  const c = spec.climate;
+  if (!c) return DEFAULT_CLIMATE;
+  const mappedId = LEGACY_CITY_ID_MAP[c.cityId] ?? c.cityId;
+  if (mappedId !== c.cityId && RES_1802_CITY_MAP[mappedId]) {
+    const preset = RES_1802_CITY_MAP[mappedId];
+    return {
+      cityId: preset.id,
+      tiC: preset.tiC,
+      hriPct: preset.hriPct,
+      teC: preset.teC,
+      hrePct: preset.hrePct,
+    };
+  }
+  return c;
+}
+
+export function findCityOrMacro(cityId: string): {
+  kind: 'city' | 'macro' | 'custom';
+  city?: ClimateCityPreset;
+  label: string;
+  zoneLabel?: string;
+} {
+  const mapped = LEGACY_CITY_ID_MAP[cityId] ?? cityId;
+  const city = RES_1802_CITY_MAP[mapped];
+  if (city) {
+    return { kind: 'city', city, label: city.label, zoneLabel: `Zona ${city.zoneLabel}` };
+  }
+  const macro = RES_1802_MACROZONAS.find((m) => m.id === cityId);
+  if (macro) {
+    return { kind: 'macro', label: macro.label };
+  }
+  return { kind: 'custom', label: 'Personalizada' };
 }
 
 /**
@@ -111,6 +126,7 @@ export interface HygrothermalResult {
   u: number;
   sdTotalM: number | 'inf' | null;
   hasInfiniteBarrier: boolean;
+  interstitialExempt: boolean;
   climate: HygrothermalClimate;
   pviPa: number;
   pvePa: number;
@@ -147,12 +163,16 @@ export function computeHygrothermalAnalysis(
   spec: AssemblySpec,
   climate: HygrothermalClimate
 ): HygrothermalResult {
-  const rsi = 0.12;
-  const rse = 0.05;
-  const tiC = Number.isFinite(climate.tiC) ? climate.tiC : 20;
-  const teC = Number.isFinite(climate.teC) ? climate.teC : 4;
-  const hriPct = Math.max(0, Math.min(100, Number.isFinite(climate.hriPct) ? climate.hriPct : 60));
-  const hrePct = Math.max(0, Math.min(100, Number.isFinite(climate.hrePct) ? climate.hrePct : 85));
+  // Res. Ex. 1802 ANEXO 2 — Muro (flujo de calor horizontal)
+  const rsi = RES_1802_INDOOR_DEFAULTS.rsiMuro; // 0.13 m²K/W
+  const rse = RES_1802_INDOOR_DEFAULTS.rse; // 0.04 m²K/W
+  const tiC = Number.isFinite(climate.tiC) ? climate.tiC : RES_1802_INDOOR_DEFAULTS.tiC;
+  const teC = Number.isFinite(climate.teC) ? climate.teC : 2.2;
+  const hriPct = Math.max(
+    0,
+    Math.min(100, Number.isFinite(climate.hriPct) ? climate.hriPct : RES_1802_INDOOR_DEFAULTS.hriPct)
+  );
+  const hrePct = Math.max(0, Math.min(100, Number.isFinite(climate.hrePct) ? climate.hrePct : 92));
 
   const flatLayers: FlatCalcLayer[] = [];
   const freeLayers = spec.freeLayers ?? [];
@@ -252,7 +272,7 @@ export function computeHygrothermalAnalysis(
   const tDewIntC = dewPointFromVaporPa(pviPa);
   const tDewExtC = dewPointFromVaporPa(pvePa);
 
-  // Surface condensation check (interior face)
+  // Surface condensation check (interior face) — Res. Ex. 1802 §1.1 (φsicr = 100%, moho opcional = 80%)
   const deltaT = tiC - teC;
   const tsiC = rt > 0 ? tiC - (rsi * deltaT) / rt : tiC;
   const fRsi = Math.abs(deltaT) > 0.01 ? (tsiC - teC) / deltaT : 1;
@@ -261,9 +281,12 @@ export function computeHygrothermalAnalysis(
   const hasSurfaceCond = pviPa >= psatTsiPa && deltaT > 0;
   const hasMoldRisk = !hasSurfaceCond && hrsiPct >= 80 && deltaT > 0;
 
-  // Vapor resistance totals
-  const firstInfIdx = flatLayers.findIndex((l) => l.sdM === 'inf');
+  // Vapor resistance totals (Res. Ex. 1802 §1.3 & Nota p.3: μ = inf -> 1×10⁶)
+  const firstInfIdx = flatLayers.findIndex((l) => l.sdM === 'inf' || l.vaporMu === 'inf');
   const hasInfiniteBarrier = firstInfIdx !== -1;
+  const interstitialExempt =
+    flatLayers.length > 0 && (flatLayers[0].sdM === 'inf' || flatLayers[0].vaporMu === 'inf');
+
   const finiteSdTotal = flatLayers.reduce(
     (s, l) => s + (typeof l.sdM === 'number' ? Math.max(0, l.sdM) : 0),
     0
@@ -286,7 +309,6 @@ export function computeHygrothermalAnalysis(
       return layerIdxCompleted <= firstInfIdx ? pviPa : pvePa;
     }
     if (finiteSdTotal <= 0) {
-      // Fallback proportionally to thermal resistance if no Sd data defined
       return pviPa;
     }
     const frac = Math.min(1, Math.max(0, sdAccum / finiteSdTotal));
@@ -320,7 +342,7 @@ export function computeHygrothermalAnalysis(
     const tOut = tempAt(cumR);
     const psatOut = saturationVaporPressurePa(tOut);
     const pvOut = pvAt(idx + 1, cumSd);
-    const isCond = pvOut > psatOut && deltaT > 0;
+    const isCond = !interstitialExempt && pvOut > psatOut && deltaT > 0;
 
     interfaces.push({
       index: idx + 1,
@@ -350,7 +372,9 @@ export function computeHygrothermalAnalysis(
     });
   });
 
-  const condensingInterfaces = interfaces.filter((i) => i.condensation);
+  const condensingInterfaces = interstitialExempt
+    ? []
+    : interfaces.filter((i) => i.condensation);
 
   return {
     rsi,
@@ -359,6 +383,7 @@ export function computeHygrothermalAnalysis(
     u,
     sdTotalM,
     hasInfiniteBarrier,
+    interstitialExempt,
     climate: { ...climate, tiC, hriPct, teC, hrePct },
     pviPa,
     pvePa,
@@ -376,7 +401,7 @@ export function computeHygrothermalAnalysis(
     },
     interfaces,
     layers: layerRows,
-    hasInterstitialCondensation: condensingInterfaces.length > 0,
+    hasInterstitialCondensation: !interstitialExempt && condensingInterfaces.length > 0,
     condensingInterfaces,
   };
 }
