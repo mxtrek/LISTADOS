@@ -1,8 +1,17 @@
-import { Bookmark, Copy, FolderOpen, Trash2 } from 'lucide-react';
+import { useRef, useState, type ChangeEvent } from 'react';
+import {
+  Bookmark,
+  Copy,
+  Download,
+  FolderOpen,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import type { AssemblySpec, SavedAssembly } from '../types/assembly';
 import {
   CORE_MAP,
   INSULATION_MAP,
+  cloneFreeLayer,
   computeTotalThicknessMm,
   formatBoardsSummary,
 } from '../data/catalogOptions';
@@ -12,7 +21,88 @@ interface SavedAssembliesProps {
   onLoad: (spec: AssemblySpec) => void;
   onDuplicate: (spec: AssemblySpec) => void;
   onDelete: (id: string) => void;
+  onImport: (imported: SavedAssembly[]) => void;
   onGoBuilder: () => void;
+}
+
+const EXPORT_FORMAT = 'soluciones-constructivas-detalle';
+
+function slugifyFileName(raw: string): string {
+  const clean = raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60);
+  return clean || 'detalle-constructivo';
+}
+
+function triggerJsonDownload(filename: string, data: unknown) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function isValidSpec(candidate: unknown): candidate is AssemblySpec {
+  if (!candidate || typeof candidate !== 'object') return false;
+  const obj = candidate as Record<string, unknown>;
+  return (
+    typeof obj.name === 'string' &&
+    typeof obj.coreType === 'string' &&
+    Array.isArray(obj.faceABoards) &&
+    Array.isArray(obj.faceBBoards)
+  );
+}
+
+function normalizeImportedEntry(raw: unknown, idx: number): SavedAssembly | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const hasSpec = isValidSpec(obj.spec);
+  const baseSpec = hasSpec ? (obj.spec as AssemblySpec) : isValidSpec(obj) ? (obj as AssemblySpec) : null;
+  if (!baseSpec) return null;
+
+  const uniqueId = `det-imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+  const clonedSpec: AssemblySpec = {
+    ...baseSpec,
+    id: uniqueId,
+    faceABoards: baseSpec.faceABoards.map((b) => ({ ...b })),
+    faceBBoards: baseSpec.faceBBoards.map((b) => ({ ...b })),
+    freeLayers: Array.isArray(baseSpec.freeLayers)
+      ? baseSpec.freeLayers.map((l) => cloneFreeLayer(l, true))
+      : undefined,
+  };
+
+  const savedAt =
+    hasSpec && typeof obj.savedAt === 'string' ? obj.savedAt : new Date().toISOString();
+
+  return {
+    spec: clonedSpec,
+    savedAt,
+    topFireCode: hasSpec && typeof obj.topFireCode === 'string' ? obj.topFireCode : undefined,
+    topFireRating: hasSpec && typeof obj.topFireRating === 'string' ? obj.topFireRating : undefined,
+    topFireScore: hasSpec && typeof obj.topFireScore === 'number' ? obj.topFireScore : undefined,
+    topAcousticCode:
+      hasSpec && typeof obj.topAcousticCode === 'string' ? obj.topAcousticCode : undefined,
+    topAcousticMetric:
+      hasSpec && typeof obj.topAcousticMetric === 'string' ? obj.topAcousticMetric : undefined,
+    topAcousticScore:
+      hasSpec && typeof obj.topAcousticScore === 'number' ? obj.topAcousticScore : undefined,
+    thermalU: hasSpec && typeof obj.thermalU === 'number' ? obj.thermalU : undefined,
+    thermalRt: hasSpec && typeof obj.thermalRt === 'number' ? obj.thermalRt : undefined,
+    sdTotalM:
+      hasSpec && (typeof obj.sdTotalM === 'number' || obj.sdTotalM === 'inf' || obj.sdTotalM === null)
+        ? obj.sdTotalM
+        : undefined,
+  };
 }
 
 export function SavedAssemblies({
@@ -20,40 +110,187 @@ export function SavedAssemblies({
   onLoad,
   onDuplicate,
   onDelete,
+  onImport,
   onGoBuilder,
 }: SavedAssembliesProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  const showFeedback = (kind: 'ok' | 'error', text: string) => {
+    setFeedback({ kind, text });
+    window.setTimeout(() => {
+      setFeedback((prev) => (prev?.text === text ? null : prev));
+    }, 3500);
+  };
+
+  const handleExportOne = (entry: SavedAssembly) => {
+    const filename = `${slugifyFileName(entry.spec.name)}.json`;
+    triggerJsonDownload(filename, {
+      format: EXPORT_FORMAT,
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      entry,
+    });
+    showFeedback('ok', `Exportado «${entry.spec.name}».`);
+  };
+
+  const handleExportAll = () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerJsonDownload(`detalles-guardados-${stamp}.json`, {
+      format: EXPORT_FORMAT,
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      items,
+    });
+    showFeedback('ok', `Exportados ${items.length} detalles.`);
+  };
+
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      let candidates: unknown[] = [];
+
+      if (Array.isArray(parsed)) {
+        candidates = parsed;
+      } else if (parsed && typeof parsed === 'object') {
+        const obj = parsed as Record<string, unknown>;
+        if (Array.isArray(obj.items)) {
+          candidates = obj.items;
+        } else if (obj.entry) {
+          candidates = [obj.entry];
+        } else {
+          candidates = [parsed];
+        }
+      }
+
+      const normalized = candidates
+        .map((c, idx) => normalizeImportedEntry(c, idx))
+        .filter((x): x is SavedAssembly => x !== null);
+
+      if (normalized.length === 0) {
+        showFeedback('error', 'El archivo no contiene una solución constructiva válida.');
+        return;
+      }
+
+      onImport(normalized);
+      showFeedback(
+        'ok',
+        normalized.length === 1
+          ? `Se cargó «${normalized[0].spec.name}» desde el archivo.`
+          : `Se cargaron ${normalized.length} detalles desde el archivo.`
+      );
+    } catch {
+      showFeedback('error', 'No se pudo leer el archivo JSON seleccionado.');
+    }
+  };
+
+  const hiddenFileInput = (
+    <input
+      ref={fileInputRef}
+      type="file"
+      accept=".json,application/json"
+      onChange={handleFileChange}
+      className="hidden"
+    />
+  );
+
   if (items.length === 0) {
     return (
-      <div className="bg-white border border-slate-200 rounded-md px-6 py-16 text-center">
-        <Bookmark className="w-8 h-8 text-slate-300 mx-auto mb-3" />
-        <h2 className="font-display text-xl font-bold uppercase tracking-wide text-slate-900">
-          Aún no tienes detalles guardados
-        </h2>
-        <p className="text-xs text-slate-500 max-w-md mx-auto mt-1.5">
-          Configura un tabique o muro en el configurador y pulsa «Guardar detalle» para conservar su
-          ficha y sus coincidencias normativas en este navegador.
-        </p>
-        <button
-          type="button"
-          onClick={onGoBuilder}
-          className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded hover:bg-blue-800 cursor-pointer"
-        >
-          Ir al configurador
-        </button>
+      <div className="space-y-3">
+        {hiddenFileInput}
+        {feedback && (
+          <div
+            className={`px-3.5 py-2 text-xs font-medium rounded border ${
+              feedback.kind === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-800'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+        <div className="bg-white border border-slate-200 rounded-md px-6 py-16 text-center">
+          <Bookmark className="w-8 h-8 text-slate-300 mx-auto mb-3" />
+          <h2 className="font-display text-xl font-bold uppercase tracking-wide text-slate-900">
+            Aún no tienes detalles guardados
+          </h2>
+          <p className="text-xs text-slate-500 max-w-md mx-auto mt-1.5">
+            Configura un tabique o muro en el configurador y pulsa «Guardar detalle», o carga una
+            solución exportada desde un archivo local.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={onGoBuilder}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded hover:bg-blue-800 cursor-pointer"
+            >
+              Ir al configurador
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Cargar desde archivo
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-display text-2xl font-bold uppercase tracking-wide text-slate-900">
-          Detalles guardados
-        </h1>
-        <p className="text-xs text-slate-500 mt-0.5">
-          {items.length} {items.length === 1 ? 'ficha almacenada' : 'fichas almacenadas'} localmente en este equipo.
-        </p>
+      {hiddenFileInput}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold uppercase tracking-wide text-slate-900">
+            Detalles guardados
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {items.length} {items.length === 1 ? 'ficha almacenada' : 'fichas almacenadas'} localmente en este equipo.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Cargar desde archivo
+          </button>
+          {items.length > 1 && (
+            <button
+              type="button"
+              onClick={handleExportAll}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Exportar todos
+            </button>
+          )}
+        </div>
       </div>
+
+      {feedback && (
+        <div
+          className={`px-3.5 py-2 text-xs font-medium rounded border ${
+            feedback.kind === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-800'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
 
       <div className="grid md:grid-cols-2 gap-3">
         {items.map((entry) => {
@@ -151,7 +388,7 @@ export function SavedAssemblies({
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => onLoad(spec)}
@@ -159,6 +396,15 @@ export function SavedAssemblies({
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
                   Cargar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportOne(entry)}
+                  title="Exportar esta solución a un archivo JSON"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Exportar
                 </button>
                 <button
                   type="button"

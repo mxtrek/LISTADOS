@@ -202,6 +202,10 @@ export default function App() {
     setSavedItems((prev) => prev.filter((item) => item.spec.id !== id));
   };
 
+  const handleImportSaved = (imported: SavedAssembly[]) => {
+    setSavedItems((prev) => [...imported, ...prev]);
+  };
+
   const navItems: { id: AppView; label: string; icon: typeof SlidersHorizontal }[] = [
     { id: 'configurador', label: 'Configurador', icon: SlidersHorizontal },
     { id: 'listados', label: 'Listados', icon: Database },
@@ -394,6 +398,7 @@ export default function App() {
             onLoad={handleLoadSaved}
             onDuplicate={handleDuplicateSaved}
             onDelete={handleDeleteSaved}
+            onImport={handleImportSaved}
             onGoBuilder={() => setView('configurador')}
           />
         )}
