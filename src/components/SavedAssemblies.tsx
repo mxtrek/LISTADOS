@@ -74,13 +74,17 @@ export function SavedAssemblies({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-blue-700">
-                        {spec.code}
-                      </span>
-                      <span className="text-slate-300">·</span>
-                      <span className="font-mono text-xs text-slate-500">
+                      <span className="font-mono text-xs font-medium text-slate-500">
                         e = {totalMm} mm
                       </span>
+                      {spec.mode === 'libres' && (
+                        <>
+                          <span className="text-slate-300">·</span>
+                          <span className="text-[11px] font-medium text-slate-500">
+                            Capas libres
+                          </span>
+                        </>
+                      )}
                     </div>
                     <h3 className="text-sm font-semibold text-slate-900 mt-1 leading-snug">
                       {spec.name}
@@ -123,21 +127,28 @@ export function SavedAssemblies({
                   )}
                 </div>
 
-                <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                  {entry.thermalU !== undefined && entry.thermalRt !== undefined && (
-                    <span className="font-mono font-semibold text-emerald-700">
-                      U {entry.thermalU.toFixed(2)} · Rt {entry.thermalRt.toFixed(2)}
-                    </span>
-                  )}
-                  <span className="font-mono font-semibold text-amber-700">
-                    Fuego: {entry.topFireRating ?? '—'}
-                    {entry.topFireCode ? ` (${entry.topFireCode})` : ''}
-                  </span>
-                  <span className="font-mono font-semibold text-blue-700">
-                    Acústico: {entry.topAcousticMetric ?? '—'}
-                    {entry.topAcousticCode ? ` (${entry.topAcousticCode})` : ''}
-                  </span>
-                </div>
+                {(spec.mode !== 'libres' ||
+                  (entry.thermalU !== undefined && entry.thermalRt !== undefined)) && (
+                  <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                    {entry.thermalU !== undefined && entry.thermalRt !== undefined && (
+                      <span className="font-mono font-semibold text-emerald-700">
+                        U {entry.thermalU.toFixed(2)} · Rt {entry.thermalRt.toFixed(2)}
+                      </span>
+                    )}
+                    {spec.mode !== 'libres' && (
+                      <>
+                        <span className="font-mono font-semibold text-amber-700">
+                          Fuego: {entry.topFireRating ?? '—'}
+                          {entry.topFireCode ? ` (${entry.topFireCode})` : ''}
+                        </span>
+                        <span className="font-mono font-semibold text-blue-700">
+                          Acústico: {entry.topAcousticMetric ?? '—'}
+                          {entry.topAcousticCode ? ` (${entry.topAcousticCode})` : ''}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-100">

@@ -96,17 +96,22 @@ export default function App() {
       faceBBoards: spec.faceBBoards.map((b) => ({ ...b })),
       freeLayers: spec.freeLayers?.map((l) => cloneFreeLayer(l)),
     };
+    const isFree = spec.mode === 'libres';
     const entry: SavedAssembly = {
       spec: updatedSpec,
       savedAt: new Date().toISOString(),
-      topFireCode: topFire?.solution.code,
-      topFireRating: topFire?.solution.fireRating,
-      topFireScore: topFire?.score,
-      topAcousticCode: topAcoustic?.solution.code,
-      topAcousticMetric: topAcoustic
-        ? `${topAcoustic.solution.metricLabel} ${topAcoustic.solution.rw} dB`
-        : undefined,
-      topAcousticScore: topAcoustic?.score,
+      ...(isFree
+        ? {}
+        : {
+            topFireCode: topFire?.solution.code,
+            topFireRating: topFire?.solution.fireRating,
+            topFireScore: topFire?.score,
+            topAcousticCode: topAcoustic?.solution.code,
+            topAcousticMetric: topAcoustic
+              ? `${topAcoustic.solution.metricLabel} ${topAcoustic.solution.rw} dB`
+              : undefined,
+            topAcousticScore: topAcoustic?.score,
+          }),
       thermalU: payload.thermalU,
       thermalRt: payload.thermalRt,
       sdTotalM: payload.sdTotalM,
