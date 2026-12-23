@@ -24,6 +24,7 @@ import { HygrothermalPanel } from './components/HygrothermalPanel';
 import { CatalogExplorer } from './components/CatalogExplorer';
 import { SavedAssemblies } from './components/SavedAssemblies';
 import { NormativeGuide } from './components/NormativeGuide';
+import { SaveDetailModal } from './components/SaveDetailModal';
 import { resolveFreeModeOptions } from './data/hygrothermal';
 
 type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas';
@@ -49,6 +50,7 @@ export default function App() {
     faceBBoards: PRESET_ASSEMBLIES[0].spec.faceBBoards.map((b) => ({ ...b })),
   }));
   const [savedItems, setSavedItems] = useState<SavedAssembly[]>(loadInitialSaved);
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const leftPaneRef = useRef<HTMLElement>(null);
   const rightPaneRef = useRef<HTMLElement>(null);
@@ -77,18 +79,25 @@ export default function App() {
     [spec]
   );
 
-  const handleSaveCurrent = () => {
+  const handleConfirmSave = (payload: {
+    name: string;
+    thermalU: number;
+    thermalRt: number;
+    sdTotalM: number | 'inf' | null;
+  }) => {
     const topFire = fireResults[0];
     const topAcoustic = acousticResults[0];
     const newId = `det-${Date.now()}`;
+    const updatedSpec: AssemblySpec = {
+      ...spec,
+      id: newId,
+      name: payload.name,
+      faceABoards: spec.faceABoards.map((b) => ({ ...b })),
+      faceBBoards: spec.faceBBoards.map((b) => ({ ...b })),
+      freeLayers: spec.freeLayers?.map((l) => cloneFreeLayer(l)),
+    };
     const entry: SavedAssembly = {
-      spec: {
-        ...spec,
-        id: newId,
-        faceABoards: spec.faceABoards.map((b) => ({ ...b })),
-        faceBBoards: spec.faceBBoards.map((b) => ({ ...b })),
-        freeLayers: spec.freeLayers?.map((l) => cloneFreeLayer(l)),
-      },
+      spec: updatedSpec,
       savedAt: new Date().toISOString(),
       topFireCode: topFire?.solution.code,
       topFireRating: topFire?.solution.fireRating,
@@ -98,9 +107,14 @@ export default function App() {
         ? `${topAcoustic.solution.metricLabel} ${topAcoustic.solution.rw} dB`
         : undefined,
       topAcousticScore: topAcoustic?.score,
+      thermalU: payload.thermalU,
+      thermalRt: payload.thermalRt,
+      sdTotalM: payload.sdTotalM,
     };
 
+    setSpec((prev) => ({ ...prev, name: payload.name }));
     setSavedItems((prev) => [entry, ...prev]);
+    setIsSaveModalOpen(false);
     setJustSaved(true);
     window.setTimeout(() => setJustSaved(false), 1800);
   };
@@ -241,7 +255,7 @@ export default function App() {
           {/* Right: Primary action */}
           <button
             type="button"
-            onClick={handleSaveCurrent}
+            onClick={() => setIsSaveModalOpen(true)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               justSaved
                 ? 'bg-emerald-600 text-white'
@@ -381,6 +395,16 @@ export default function App() {
 
         {view === 'normativas' && <NormativeGuide />}
       </main>
+
+      {isSaveModalOpen && (
+        <SaveDetailModal
+          spec={spec}
+          topFire={fireResults[0]}
+          topAcoustic={acousticResults[0]}
+          onCancel={() => setIsSaveModalOpen(false)}
+          onConfirm={handleConfirmSave}
+        />
+      )}
     </div>
   );
 }

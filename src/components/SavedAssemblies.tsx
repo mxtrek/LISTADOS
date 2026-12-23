@@ -124,6 +124,11 @@ export function SavedAssemblies({
                 </div>
 
                 <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                  {entry.thermalU !== undefined && entry.thermalRt !== undefined && (
+                    <span className="font-mono font-semibold text-emerald-700">
+                      U {entry.thermalU.toFixed(2)} · Rt {entry.thermalRt.toFixed(2)}
+                    </span>
+                  )}
                   <span className="font-mono font-semibold text-amber-700">
                     Fuego: {entry.topFireRating ?? '—'}
                     {entry.topFireCode ? ` (${entry.topFireCode})` : ''}

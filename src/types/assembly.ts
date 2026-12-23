@@ -247,4 +247,7 @@ export interface SavedAssembly {
   topAcousticCode?: string;
   topAcousticMetric?: string;
   topAcousticScore?: number;
+  thermalU?: number;
+  thermalRt?: number;
+  sdTotalM?: number | 'inf' | null;
 }
