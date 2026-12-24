@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Droplets,
+  Lightbulb,
   MapPin,
   RotateCcw,
   Thermometer,
@@ -26,9 +27,13 @@ import {
   type ThermalZoneCode,
 } from '../data/res1802Cities';
 
+import { generateHygroRecommendations } from '../utils/hygroRecommendations';
+import { HygroRecommendationsModal } from './HygroRecommendationsModal';
+
 interface HygrothermalPanelProps {
   spec: AssemblySpec;
   onClimateChange: (next: HygrothermalClimate) => void;
+  onApplySpec?: (next: AssemblySpec) => void;
 }
 
 const RES_1802_PDF = `${import.meta.env.BASE_URL}assets/aistudio/Condiciones-de-Calculos-Condensacion_Res.-Ex.-1802_b647e515.pdf`;
@@ -232,9 +237,15 @@ function GlaserChart({
   );
 }
 
-export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelProps) {
+export function HygrothermalPanel({
+  spec,
+  onClimateChange,
+  onApplySpec,
+}: HygrothermalPanelProps) {
   const climate = resolveClimate(spec);
   const [zoneFilter, setZoneFilter] = useState<'TODAS' | ThermalZoneCode>('TODAS');
+  const [isRecOpen, setIsRecOpen] = useState(false);
+  const [appliedRecNote, setAppliedRecNote] = useState<string | null>(null);
   const result = useMemo(
     () => computeHygrothermalAnalysis(spec, climate),
     [spec, climate]
@@ -249,6 +260,17 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
     [spec, climate.cityId, result.u]
   );
   const failsAnyThermalReq = meetsOgucU === false || ppda?.meets === false;
+  const hasAnyHygroIssue =
+    result.surface.hasCondensation ||
+    result.surface.hasMoldRisk ||
+    result.hasInterstitialCondensation ||
+    failsAnyThermalReq;
+
+  const recommendationsBundle = useMemo(
+    () =>
+      isRecOpen ? generateHygroRecommendations(spec, climate, result) : null,
+    [isRecOpen, spec, climate, result]
+  );
 
   const isDefaultSantiago =
     climate.cityId === DEFAULT_CLIMATE.cityId &&
@@ -575,6 +597,41 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
           interfaces={result.interfaces}
           hasCondensation={result.hasInterstitialCondensation}
         />
+
+        {/* Recommendations trigger right under the condensation chart */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded border border-slate-200 bg-slate-50/60">
+          <div className="text-[11px] text-slate-600 leading-snug min-w-0">
+            {appliedRecNote ? (
+              <span className="inline-flex items-center gap-1.5 text-emerald-800 font-medium">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                Aplicado: {appliedRecNote}
+              </span>
+            ) : hasAnyHygroIssue ? (
+              <span>
+                Se detectaron observaciones higrotérmicas. Revisa propuestas calculadas para corregirlas.
+              </span>
+            ) : (
+              <span>
+                Sin condensación ni riesgo de moho bajo las condiciones actuales.
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setAppliedRecNote(null);
+              setIsRecOpen(true);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              hasAnyHygroIssue
+                ? 'bg-amber-600 text-white hover:bg-amber-700'
+                : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            <Lightbulb className="w-3.5 h-3.5" />
+            Recomendaciones
+          </button>
+        </div>
 
         {/* Per-layer calculation table */}
         {(result.layers.length > 0 || result.exemptCladdingLayers.length > 0) && (
@@ -927,6 +984,23 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
           </div>
         </div>
       </div>
+      {isRecOpen && recommendationsBundle && (
+        <HygroRecommendationsModal
+          bundle={recommendationsBundle}
+          currentResult={result}
+          onClose={() => setIsRecOpen(false)}
+          onApply={(nextSpec, rec) => {
+            if (onApplySpec) {
+              onApplySpec(nextSpec);
+            }
+            setIsRecOpen(false);
+            setAppliedRecNote(rec.title);
+            window.setTimeout(() => {
+              setAppliedRecNote((prev) => (prev === rec.title ? null : prev));
+            }, 5000);
+          }}
+        />
+      )}
     </div>
   );
 }

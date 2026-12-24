@@ -603,6 +603,7 @@ export default function App() {
                           onClimateChange={(climate) =>
                             setSpec((prev) => ({ ...prev, climate }))
                           }
+                          onApplySpec={(nextSpec) => setSpec(nextSpec)}
                         />
                       )}
                       {showCatalog && (
