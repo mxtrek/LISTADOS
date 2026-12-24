@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Droplets,
   Lightbulb,
   MapPin,
@@ -246,10 +248,41 @@ export function HygrothermalPanel({
   const [zoneFilter, setZoneFilter] = useState<'TODAS' | ThermalZoneCode>('TODAS');
   const [isRecOpen, setIsRecOpen] = useState(false);
   const [appliedRecNote, setAppliedRecNote] = useState<string | null>(null);
+  const [showUDetail, setShowUDetail] = useState(false);
+  const [activeGlaserKey, setActiveGlaserKey] = useState<'A' | 'B'>('A');
   const result = useMemo(
     () => computeHygrothermalAnalysis(spec, climate),
     [spec, climate]
   );
+
+  const hasFraming = result.thermalBreakdown.hasFraming;
+  const activeSection =
+    hasFraming && activeGlaserKey === 'B' ? result.sectionB : result.sectionA;
+  const worstSurfaceKey: 'A' | 'B' | null = hasFraming
+    ? result.sectionB.surface.tsiC < result.sectionA.surface.tsiC
+      ? 'B'
+      : 'A'
+    : null;
+  const fmtSectionTag = (s: 'A' | 'B' | 'ambas' | null) =>
+    s === 'ambas' ? 'Ambas sec.' : s ? `Sec. ${s}` : null;
+
+  const handleUpdatePrimaryFraming = (patch: {
+    studSpacingCm?: number;
+    studWidthMm?: number;
+  }) => {
+    if (!onApplySpec || !spec.freeLayers) return;
+    let updated = false;
+    const nextLayers = spec.freeLayers.map((l) => {
+      if (!updated && (l.hatch === 'steel_stud' || l.hatch === 'wood_stud')) {
+        updated = true;
+        return { ...l, ...patch };
+      }
+      return l;
+    });
+    if (updated) {
+      onApplySpec({ ...spec, freeLayers: nextLayers });
+    }
+  };
 
   const locationInfo = findCityOrMacro(climate.cityId);
   const selectedCity = locationInfo.city;
@@ -463,14 +496,29 @@ export function HygrothermalPanel({
           </div>
 
           <div
-            className={`border rounded-md px-3.5 py-2.5 print:px-2.5 print:py-1.5 ${
+            className={`border rounded-md px-3.5 py-2.5 flex flex-col print:px-2.5 print:py-1.5 ${
               failsAnyThermalReq
                 ? 'border-amber-200 bg-amber-50/35'
                 : 'border-slate-200 bg-white print:border-slate-300'
             }`}
           >
-            <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-500 print:text-[9.5px]">
-              Valor U
+            <div className="flex items-center justify-between gap-1">
+              <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-500 print:text-[9.5px]">
+                Valor U
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowUDetail((prev) => !prev)}
+                className="no-print inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 cursor-pointer whitespace-nowrap shrink-0"
+                aria-expanded={showUDetail}
+              >
+                {showUDetail ? 'Ocultar' : 'Ver desarrollo'}
+                {showUDetail ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                )}
+              </button>
             </div>
             <div className="mt-1 flex items-baseline gap-1.5 print:mt-0.5">
               <span className="font-mono text-lg font-semibold text-slate-900 tabular-nums print:text-sm">
@@ -510,10 +558,18 @@ export function HygrothermalPanel({
             </div>
             <div className={`mt-1 font-display text-lg font-bold leading-tight print:mt-0.5 print:text-sm ${surfaceStatus.color}`}>
               {surfaceStatus.label}
+              {result.failedSurfaceSection && (
+                <span className="ml-1.5 font-mono text-[10px] font-semibold align-middle opacity-90">
+                  ({fmtSectionTag(result.failedSurfaceSection)})
+                </span>
+              )}
             </div>
             <div className="font-mono text-[10px] text-slate-600 mt-0.5 tabular-nums print:text-[8.5px]">
               Tsi {result.surface.tsiC.toFixed(1)}°C · HRsi {result.surface.hrsiPct.toFixed(0)}% · fRsi{' '}
               {result.surface.fRsi.toFixed(2)}
+              {worstSurfaceKey && (
+                <span className="text-slate-500"> · peor Sec. {worstSurfaceKey}</span>
+              )}
             </div>
             <div className="font-mono text-[10px] text-slate-500 tabular-nums print:text-[8.5px]">
               T rocío int. {result.tDewIntC.toFixed(1)}°C
@@ -527,21 +583,329 @@ export function HygrothermalPanel({
             </div>
             <div className={`mt-1 font-display text-lg font-bold leading-tight print:mt-0.5 print:text-sm ${interstitialStatus.color}`}>
               {interstitialStatus.label}
+              {result.failedInterstitialSection && (
+                <span className="ml-1.5 font-mono text-[10px] font-semibold align-middle opacity-90">
+                  ({fmtSectionTag(result.failedInterstitialSection)})
+                </span>
+              )}
             </div>
             <div className="font-mono text-[10px] text-slate-600 mt-0.5 tabular-nums print:text-[8.5px]">
               {result.interstitialExempt
                 ? 'Barrera interior μ=∞ (Res. 1802 §1.3)'
                 : result.hasInterstitialCondensation
-                ? `${result.condensingInterfaces.length} ${
-                    result.condensingInterfaces.length === 1 ? 'interfaz afectada' : 'interfaces afectadas'
-                  }`
+                ? hasFraming
+                  ? `Condensa en ${
+                      result.failedInterstitialSection === 'ambas'
+                        ? `Sec. A (${result.sectionA.condensingInterfaces.length}) y Sec. B (${result.sectionB.condensingInterfaces.length})`
+                        : result.failedInterstitialSection === 'B'
+                        ? `Sec. B (${result.sectionB.condensingInterfaces.length} ${
+                            result.sectionB.condensingInterfaces.length === 1 ? 'interfaz' : 'interfaces'
+                          })`
+                        : `Sec. A (${result.sectionA.condensingInterfaces.length} ${
+                            result.sectionA.condensingInterfaces.length === 1 ? 'interfaz' : 'interfaces'
+                          })`
+                    }`
+                  : `${result.condensingInterfaces.length} ${
+                      result.condensingInterfaces.length === 1 ? 'interfaz afectada' : 'interfaces afectadas'
+                    }`
                 : 'Sin planos con Pv > Psat'}
             </div>
             <div className="font-mono text-[10px] text-slate-500 tabular-nums print:text-[8.5px]">
-              Sd total = {result.sdTotalM !== null ? `${formatSdM(result.sdTotalM)} m` : '—'}
+              Sd {hasFraming ? `Sec. ${activeSection.key}` : 'total'} ={' '}
+              {activeSection.sdTotalM !== null ? `${formatSdM(activeSection.sdTotalM)} m` : '—'}
             </div>
           </div>
         </div>
+
+        {/* Expandable NCh 853 thermal calculation breakdown (sections & area fractions) */}
+        {showUDetail && (() => {
+          const tb = result.thermalBreakdown;
+          const fmtNum = (n: number, dec = 3) => n.toFixed(dec).replace('.', ',');
+          return (
+            <div className="border border-blue-200 rounded-md overflow-hidden bg-white print-avoid-break">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-blue-50/70 border-b border-blue-200">
+                <div className="min-w-0">
+                  <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-900">
+                    Desarrollo del cálculo térmico · NCh 853{' '}
+                    <span className="font-mono text-[10px] font-medium text-blue-800 normal-case">
+                      ({tb.hasFraming ? 'Elemento heterogéneo — método de secciones' : 'Elemento homogéneo'})
+                    </span>
+                  </div>
+                  {tb.hasFraming && tb.studSpacingCm !== null && tb.studWidthMm !== null && (
+                    <div className="text-[10.5px] text-slate-600 mt-0.5 font-mono">
+                      f_B = ancho / separación = {tb.studWidthMm} mm / {tb.studSpacingCm * 10} mm ={' '}
+                      <strong>{(tb.fB * 100).toFixed(1)}%</strong> · f_A = 1 − f_B ={' '}
+                      <strong>{(tb.fA * 100).toFixed(1)}%</strong>
+                    </div>
+                  )}
+                </div>
+
+                {tb.hasFraming && onApplySpec && tb.studSpacingCm !== null && tb.studWidthMm !== null && (
+                  <div className="no-print flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className="text-slate-600 font-medium">Separación:</span>
+                    {[40, 60].map((cm) => (
+                      <button
+                        key={cm}
+                        type="button"
+                        onClick={() => handleUpdatePrimaryFraming({ studSpacingCm: cm })}
+                        className={`px-2 py-0.5 font-mono rounded border cursor-pointer ${
+                          tb.studSpacingCm === cm
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {cm} cm
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={10}
+                      max={200}
+                      step={1}
+                      value={tb.studSpacingCm}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v) && v > 0) {
+                          handleUpdatePrimaryFraming({ studSpacingCm: Math.max(10, Math.min(200, v)) });
+                        }
+                      }}
+                      aria-label="Separación entre ejes en cm"
+                      className="w-12 font-mono text-[10px] bg-white border border-slate-300 rounded px-1.5 py-0.5 text-right focus:outline-none focus:border-blue-600"
+                    />
+                    <span className="text-slate-500">cm · ancho</span>
+                    <input
+                      type="number"
+                      min={5}
+                      max={200}
+                      step={1}
+                      value={tb.studWidthMm}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v) && v > 0) {
+                          handleUpdatePrimaryFraming({ studWidthMm: Math.max(5, Math.min(200, v)) });
+                        }
+                      }}
+                      aria-label="Ancho de pie derecho o ala en mm"
+                      className="w-12 font-mono text-[10px] bg-white border border-slate-300 rounded px-1.5 py-0.5 text-right focus:outline-none focus:border-blue-600"
+                    />
+                    <span className="text-slate-500">mm</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11px] border-collapse">
+                  <thead className="bg-slate-800 text-white">
+                    <tr>
+                      <th className="text-center font-semibold px-2 py-2 border-r border-slate-700 whitespace-nowrap w-[84px]">
+                        Espesor d<br />
+                        <span className="font-mono text-[9.5px] font-normal text-slate-300">[m]</span>
+                      </th>
+                      <th className="text-center font-semibold px-2 py-2 border-r border-slate-700 whitespace-nowrap w-[76px]">
+                        Capa
+                      </th>
+                      {tb.hasFraming ? (
+                        <>
+                          <th className="text-left font-semibold px-2.5 py-2 border-r border-slate-700">
+                            <div>Sección A · Aislación</div>
+                            <div className="font-mono text-[10px] font-normal text-blue-200 mt-0.5">
+                              f = {fmtNum(tb.fA, 3)} ({(tb.fA * 100).toFixed(1)}%)
+                            </div>
+                          </th>
+                          <th className="text-left font-semibold px-2.5 py-2 border-r border-slate-700">
+                            <div>Sección B · Estructura</div>
+                            <div className="font-mono text-[10px] font-normal text-amber-200 mt-0.5">
+                              f = {fmtNum(tb.fB, 3)} ({(tb.fB * 100).toFixed(1)}%)
+                            </div>
+                          </th>
+                        </>
+                      ) : (
+                        <th className="text-left font-semibold px-2.5 py-2 border-r border-slate-700">
+                          <div>Sección única (homogénea)</div>
+                          <div className="font-mono text-[10px] font-normal text-blue-200 mt-0.5">
+                            f = 1,000 (100,0%)
+                          </div>
+                        </th>
+                      )}
+                      <th className="text-right font-semibold px-2.5 py-2 whitespace-nowrap w-[96px]">
+                        RT eq<br />
+                        <span className="font-mono text-[9.5px] font-normal text-slate-300">[m²K/W]</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    <tr className="bg-slate-50/70 text-slate-600">
+                      <td className="px-2 py-1.5 text-center font-mono border-r border-slate-200">—</td>
+                      <td className="px-2 py-1.5 text-center font-semibold border-r border-slate-200">Rsi</td>
+                      {tb.hasFraming ? (
+                        <>
+                          <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial interior (muro)</td>
+                          <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial interior (muro)</td>
+                        </>
+                      ) : (
+                        <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial interior (muro)</td>
+                      )}
+                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-medium">
+                        {fmtNum(tb.rsi, 3)}
+                      </td>
+                    </tr>
+
+                    {tb.rows.map((row) => (
+                      <tr
+                        key={row.id}
+                        className={
+                          row.isExempt
+                            ? 'bg-slate-50/60 text-slate-400 italic'
+                            : row.isHeterogeneous
+                            ? 'bg-amber-50/45'
+                            : 'hover:bg-slate-50/60'
+                        }
+                      >
+                        <td className="px-2 py-1.5 text-center font-mono tabular-nums text-slate-700 border-r border-slate-200 whitespace-nowrap">
+                          {row.thicknessM < 0.001 && row.thicknessM > 0
+                            ? fmtNum(row.thicknessM, 5)
+                            : row.thicknessM < 0.01 && row.thicknessM > 0
+                            ? fmtNum(row.thicknessM, 4)
+                            : fmtNum(row.thicknessM, 3)}
+                        </td>
+                        <td className="px-2 py-1.5 text-center font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap">
+                          {row.layerLabel}
+                        </td>
+                        {tb.hasFraming ? (
+                          <>
+                            <td className="px-2.5 py-1.5 text-slate-700 border-r border-slate-200 leading-snug">
+                              <div>{row.secADescription}</div>
+                              {row.isHeterogeneous && (
+                                <div className="font-mono text-[10px] text-blue-700 mt-0.5">
+                                  R_A = {fmtNum(row.rA, 3)} m²K/W
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-slate-700 border-r border-slate-200 leading-snug">
+                              <div>{row.secBDescription}</div>
+                              {row.isHeterogeneous && (
+                                <div className="font-mono text-[10px] text-amber-800 mt-0.5">
+                                  R_B = {fmtNum(row.rB, 3)} m²K/W
+                                </div>
+                              )}
+                            </td>
+                          </>
+                        ) : (
+                          <td className="px-2.5 py-1.5 text-slate-700 border-r border-slate-200 leading-snug">
+                            {row.secADescription}
+                          </td>
+                        )}
+                        <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                          {row.isExempt ? '—' : fmtNum(row.rEq, 3)}
+                        </td>
+                      </tr>
+                    ))}
+
+                    <tr className="bg-slate-50/70 text-slate-600">
+                      <td className="px-2 py-1.5 text-center font-mono border-r border-slate-200">—</td>
+                      <td className="px-2 py-1.5 text-center font-semibold border-r border-slate-200">Rse</td>
+                      {tb.hasFraming ? (
+                        <>
+                          <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial exterior (muro)</td>
+                          <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial exterior (muro)</td>
+                        </>
+                      ) : (
+                        <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial exterior (muro)</td>
+                      )}
+                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-medium">
+                        {fmtNum(tb.rse, 3)}
+                      </td>
+                    </tr>
+                  </tbody>
+                  <tfoot className="bg-slate-100 border-t-2 border-slate-300 text-slate-900 font-semibold">
+                    <tr>
+                      <td className="px-2 py-2 text-center font-mono text-[10.5px] border-r border-slate-300 whitespace-nowrap">
+                        Σ {fmtNum(tb.totalThicknessM, 4)} m
+                      </td>
+                      <td className="px-2 py-2 text-center text-[10.5px] border-r border-slate-300 whitespace-nowrap">
+                        RT sec.
+                      </td>
+                      {tb.hasFraming ? (
+                        <>
+                          <td className="px-2.5 py-2 font-mono border-r border-slate-300">
+                            RT Sección A = {fmtNum(tb.rtSectionA, 3)} m²K/W
+                          </td>
+                          <td className="px-2.5 py-2 font-mono border-r border-slate-300">
+                            RT Sección B = {fmtNum(tb.rtSectionB, 3)} m²K/W
+                          </td>
+                        </>
+                      ) : (
+                        <td className="px-2.5 py-2 font-mono border-r border-slate-300">
+                          RT = Rsi + ΣR + Rse = {fmtNum(tb.rtSectionA, 3)} m²K/W
+                        </td>
+                      )}
+                      <td className="px-2.5 py-2 text-right font-mono tabular-nums">
+                        {fmtNum(tb.rtLowerLimit, 3)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {tb.hasFraming && (
+                <div className="px-3.5 py-2.5 border-t border-slate-200 bg-slate-50/70 space-y-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                    <div className="bg-white border border-slate-200 rounded px-2.5 py-1.5">
+                      <div className="text-[9.5px] font-semibold uppercase tracking-wide text-slate-500">
+                        RT,sup (paralelo)
+                      </div>
+                      <div className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5">
+                        {fmtNum(tb.rtUpperLimit, 3)} <span className="text-[9.5px] font-normal text-slate-500">m²K/W</span>
+                      </div>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded px-2.5 py-1.5">
+                      <div className="text-[9.5px] font-semibold uppercase tracking-wide text-slate-500">
+                        RT,inf (serie eq.)
+                      </div>
+                      <div className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5">
+                        {fmtNum(tb.rtLowerLimit, 3)} <span className="text-[9.5px] font-normal text-slate-500">m²K/W</span>
+                      </div>
+                    </div>
+                    <div className="bg-white border border-blue-200 rounded px-2.5 py-1.5">
+                      <div className="text-[9.5px] font-semibold uppercase tracking-wide text-blue-700">
+                        RT final (prom.)
+                      </div>
+                      <div className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5">
+                        {fmtNum(tb.rtFinal, 3)} <span className="text-[9.5px] font-normal text-slate-500">→ U {tb.uFinal.toFixed(2)}</span>
+                      </div>
+                    </div>
+                    <div
+                      className={`border rounded px-2.5 py-1.5 ${
+                        tb.errorValid
+                          ? 'bg-emerald-50/60 border-emerald-200'
+                          : 'bg-amber-50/70 border-amber-300'
+                      }`}
+                    >
+                      <div className="text-[9.5px] font-semibold uppercase tracking-wide text-slate-600">
+                        Error relativo (ε)
+                      </div>
+                      <div
+                        className={`font-mono font-bold tabular-nums mt-0.5 ${
+                          tb.errorValid ? 'text-emerald-700' : 'text-amber-800'
+                        }`}
+                      >
+                        {tb.relativeErrorPct.toFixed(1).replace('.', ',')}%{' '}
+                        <span className="font-sans text-[10px] font-semibold">
+                          {tb.errorValid ? '(≤ 20% OK)' : '(> 20%)'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  {!tb.errorValid && (
+                    <p className="text-[10.5px] text-amber-900 leading-snug">
+                      El error relativo supera el 20% (frecuente en montantes metálicos sin corte de puente térmico). Según el numeral 3 de la Res. Ex. 1802 (NCh 853), se puede aplicar el método detallado (§4.3) o acreditar el valor R100 del aislante.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Automatic PPDA Puerto Aysén verification banner (Art. 18, Tabla N° 11) */}
         {ppda && (
@@ -592,10 +956,71 @@ export function HygrothermalPanel({
           </div>
         )}
 
+        {/* Independent Glaser section selector (Res. Ex. 1802 §1.1 / NCh 1973) */}
+        {hasFraming && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="no-print inline-flex flex-wrap items-center gap-1.5">
+              {([result.sectionA, result.sectionB] as const).map((sec) => {
+                const isSelected = activeSection.key === sec.key;
+                const hasIssue =
+                  sec.hasInterstitialCondensation ||
+                  sec.surface.hasCondensation ||
+                  sec.surface.hasMoldRisk;
+                const hasSevere =
+                  sec.hasInterstitialCondensation || sec.surface.hasCondensation;
+                return (
+                  <button
+                    key={sec.key}
+                    type="button"
+                    onClick={() => setActiveGlaserKey(sec.key)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-blue-700 text-white border-blue-700'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        hasSevere
+                          ? isSelected
+                            ? 'bg-red-300'
+                            : 'bg-red-500'
+                          : hasIssue
+                          ? isSelected
+                            ? 'bg-amber-300'
+                            : 'bg-amber-500'
+                          : isSelected
+                          ? 'bg-emerald-300'
+                          : 'bg-emerald-500'
+                      }`}
+                    />
+                    <span>
+                      Sección {sec.key} · {sec.name}
+                    </span>
+                    <span
+                      className={`font-mono text-[10px] tabular-nums ${
+                        isSelected ? 'text-blue-100' : 'text-slate-500'
+                      }`}
+                    >
+                      (Rt {sec.rt.toFixed(2)})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="text-[10.5px] font-mono text-slate-500 print:text-[8.5px]">
+              <span className="hidden print:inline font-semibold text-slate-700">
+                Sección {activeSection.key} · {activeSection.name} (Rt {activeSection.rt.toFixed(2)} m²K/W) ·{' '}
+              </span>
+              Análisis independiente por sección (Res. Ex. 1802 §1.1)
+            </div>
+          </div>
+        )}
+
         {/* Glaser SVG chart */}
         <GlaserChart
-          interfaces={result.interfaces}
-          hasCondensation={result.hasInterstitialCondensation}
+          interfaces={activeSection.interfaces}
+          hasCondensation={activeSection.hasInterstitialCondensation}
         />
 
         {/* Recommendations trigger right under the condensation chart */}
@@ -634,8 +1059,38 @@ export function HygrothermalPanel({
         </div>
 
         {/* Per-layer calculation table */}
-        {(result.layers.length > 0 || result.exemptCladdingLayers.length > 0) && (
+        {(activeSection.layers.length > 0 || result.exemptCladdingLayers.length > 0) && (
           <div className="space-y-1.5 print:space-y-1 print-avoid-break">
+            {hasFraming && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-600 px-0.5 print:text-[8.5px]">
+                <span>
+                  Detalle higrotérmico ·{' '}
+                  <strong className="text-slate-800">
+                    Sección {activeSection.key} ({activeSection.name})
+                  </strong>{' '}
+                  — Rt {activeSection.rt.toFixed(2)} m²K/W · Tsi {activeSection.surface.tsiC.toFixed(1)}°C
+                </span>
+                <span className="font-mono text-slate-500 tabular-nums">
+                  Sec. A: Rt {result.sectionA.rt.toFixed(2)} (
+                  {result.sectionA.hasInterstitialCondensation
+                    ? 'Cond.'
+                    : result.sectionA.surface.hasCondensation
+                    ? 'Sup.'
+                    : result.sectionA.surface.hasMoldRisk
+                    ? 'Moho'
+                    : 'OK'}
+                  ) · Sec. B: Rt {result.sectionB.rt.toFixed(2)} (
+                  {result.sectionB.hasInterstitialCondensation
+                    ? 'Cond.'
+                    : result.sectionB.surface.hasCondensation
+                    ? 'Sup.'
+                    : result.sectionB.surface.hasMoldRisk
+                    ? 'Moho'
+                    : 'OK'}
+                  )
+                </span>
+              </div>
+            )}
             <div className="overflow-x-auto border border-slate-200 rounded print:border-slate-300 print:overflow-visible">
               <table className="w-full text-[11px] print:text-[8.5px]">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 print:border-slate-300">
@@ -663,18 +1118,18 @@ export function HygrothermalPanel({
                     <td className="px-2 py-1.5 text-right font-mono tabular-nums print:px-1 print:py-0.5">—</td>
                     <td className="px-2 py-1.5 text-right font-mono tabular-nums print:px-1 print:py-0.5">—</td>
                     <td className="px-2 py-1.5 text-right font-mono tabular-nums print:px-1 print:py-0.5">
-                      {result.surface.tsiC.toFixed(1)}
+                      {activeSection.surface.tsiC.toFixed(1)}
                     </td>
                     <td className="px-2 py-1.5 text-right font-mono tabular-nums print:px-1 print:py-0.5">
-                      {Math.round(result.surface.psatTsiPa)}
+                      {Math.round(activeSection.surface.psatTsiPa)}
                     </td>
                     <td className="px-2 py-1.5 text-right font-mono tabular-nums print:px-1 print:py-0.5">
                       {Math.round(result.pviPa)}
                     </td>
                     <td className="px-2.5 py-1.5 text-center font-semibold print:px-1.5 print:py-0.5">
-                      {result.surface.hasCondensation ? (
+                      {activeSection.surface.hasCondensation ? (
                         <span className="text-red-700">Condensa</span>
-                      ) : result.surface.hasMoldRisk ? (
+                      ) : activeSection.surface.hasMoldRisk ? (
                         <span className="text-amber-700">Moho</span>
                       ) : (
                         <span className="text-emerald-700">OK</span>
@@ -682,7 +1137,7 @@ export function HygrothermalPanel({
                     </td>
                   </tr>
 
-                  {result.layers.map((row) => (
+                  {activeSection.layers.map((row) => (
                     <tr
                       key={row.id}
                       className={
@@ -723,7 +1178,7 @@ export function HygrothermalPanel({
                         {Math.round(row.pvOutPa)}
                       </td>
                       <td className="px-2.5 py-1.5 text-center font-semibold print:px-1.5 print:py-0.5">
-                        {result.interstitialExempt ? (
+                        {activeSection.interstitialExempt ? (
                           <span className="text-slate-500">Exento</span>
                         ) : row.condensation ? (
                           <span className="text-red-700">Condensa</span>
