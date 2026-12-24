@@ -277,28 +277,6 @@ export function computeFramingFractions(layer: FreeLayer): {
   return { spacingCm, widthMm, fA, fB };
 }
 
-export interface GlaserSectionResult {
-  key: 'A' | 'B';
-  name: string;
-  rt: number;
-  u: number;
-  sdTotalM: number | 'inf' | null;
-  hasInfiniteBarrier: boolean;
-  interstitialExempt: boolean;
-  surface: {
-    tsiC: number;
-    fRsi: number;
-    psatTsiPa: number;
-    hrsiPct: number;
-    hasCondensation: boolean;
-    hasMoldRisk: boolean;
-  };
-  interfaces: GlaserInterface[];
-  layers: HygrothermalLayerRow[];
-  hasInterstitialCondensation: boolean;
-  condensingInterfaces: GlaserInterface[];
-}
-
 export interface HygrothermalResult {
   rsi: number;
   rse: number;
@@ -328,10 +306,6 @@ export interface HygrothermalResult {
   hasInterstitialCondensation: boolean;
   condensingInterfaces: GlaserInterface[];
   thermalBreakdown: ThermalCalculationBreakdown;
-  sectionA: GlaserSectionResult;
-  sectionB: GlaserSectionResult;
-  failedSurfaceSection: 'A' | 'B' | 'ambas' | null;
-  failedInterstitialSection: 'A' | 'B' | 'ambas' | null;
 }
 
 interface FlatCalcLayer {
@@ -343,146 +317,6 @@ interface FlatCalcLayer {
   vaporMu: number | 'inf' | null;
   sdM: number | 'inf' | null;
   nested?: boolean;
-}
-
-function runGlaserSection(
-  key: 'A' | 'B',
-  name: string,
-  sectionLayers: FlatCalcLayer[],
-  rsi: number,
-  rse: number,
-  tiC: number,
-  teC: number,
-  pviPa: number,
-  pvePa: number
-): GlaserSectionResult {
-  const rtSection = rsi + rse + sectionLayers.reduce((s, l) => s + l.rValue, 0);
-  const uSection = rtSection > 0 ? 1 / rtSection : 0;
-  const deltaT = tiC - teC;
-
-  // Surface condensation check (interior face) — Res. Ex. 1802 §1.1 (φsicr = 100%, moho opcional = 80%)
-  const tsiC = rtSection > 0 ? tiC - (rsi * deltaT) / rtSection : tiC;
-  const fRsi = Math.abs(deltaT) > 0.01 ? (tsiC - teC) / deltaT : 1;
-  const psatTsiPa = saturationVaporPressurePa(tsiC);
-  const hrsiPct = psatTsiPa > 0 ? Math.min(100, (pviPa / psatTsiPa) * 100) : 0;
-  const hasSurfaceCond = pviPa >= psatTsiPa && deltaT > 0;
-  const hasMoldRisk = !hasSurfaceCond && hrsiPct >= 80 && deltaT > 0;
-
-  // Vapor resistance totals (Res. Ex. 1802 §1.3 & Nota p.3: μ = inf -> 1×10⁶)
-  const firstInfIdx = sectionLayers.findIndex((l) => l.sdM === 'inf' || l.vaporMu === 'inf');
-  const hasInfiniteBarrier = firstInfIdx !== -1;
-  const interstitialExempt =
-    sectionLayers.length > 0 &&
-    (sectionLayers[0].sdM === 'inf' || sectionLayers[0].vaporMu === 'inf');
-
-  const finiteSdTotal = sectionLayers.reduce(
-    (s, l) => s + (typeof l.sdM === 'number' ? Math.max(0, l.sdM) : 0),
-    0
-  );
-  const hasAnySd = sectionLayers.some((l) => l.sdM !== null);
-  const sdTotalM: number | 'inf' | null = !hasAnySd
-    ? null
-    : hasInfiniteBarrier
-    ? 'inf'
-    : Math.round(finiteSdTotal * 1000) / 1000;
-
-  const interfaces: GlaserInterface[] = [];
-  let cumR = rsi;
-  let cumSd = 0;
-
-  const tempAt = (r: number) => (rtSection > 0 ? tiC - (r * deltaT) / rtSection : tiC);
-  const pvAt = (layerIdxCompleted: number, sdAccum: number): number => {
-    if (hasInfiniteBarrier) {
-      return layerIdxCompleted <= firstInfIdx ? pviPa : pvePa;
-    }
-    if (finiteSdTotal <= 0) {
-      return pviPa;
-    }
-    const frac = Math.min(1, Math.max(0, sdAccum / finiteSdTotal));
-    return pviPa - (pviPa - pvePa) * frac;
-  };
-
-  // Interface 0: Interior surface (Cara A)
-  const t0 = tempAt(cumR);
-  const psat0 = saturationVaporPressurePa(t0);
-  interfaces.push({
-    index: 0,
-    label: 'Sup. interior',
-    cumR,
-    cumSdM: 0,
-    tempC: t0,
-    psatPa: psat0,
-    pvPa: pviPa,
-    condensation: !interstitialExempt && pviPa > psat0 && deltaT > 0,
-    excessPa: Math.max(0, pviPa - psat0),
-  });
-
-  const layerRows: HygrothermalLayerRow[] = [];
-
-  sectionLayers.forEach((layer, idx) => {
-    cumR += layer.rValue;
-    if (typeof layer.sdM === 'number') {
-      cumSd += Math.max(0, layer.sdM);
-    }
-    const passedInf = hasInfiniteBarrier && idx >= firstInfIdx;
-    const tOut = tempAt(cumR);
-    const psatOut = saturationVaporPressurePa(tOut);
-    const pvOut = pvAt(idx + 1, cumSd);
-    const isCond = !interstitialExempt && pvOut > psatOut && deltaT > 0;
-
-    interfaces.push({
-      index: idx + 1,
-      label: layer.label,
-      cumR,
-      cumSdM: passedInf ? 'inf' : cumSd,
-      tempC: tOut,
-      psatPa: psatOut,
-      pvPa: pvOut,
-      condensation: isCond,
-      excessPa: Math.max(0, pvOut - psatOut),
-    });
-
-    layerRows.push({
-      id: layer.id,
-      label: layer.label,
-      thicknessMm: layer.thicknessMm,
-      lambdaOrR: layer.lambdaOrR,
-      rValue: layer.rValue,
-      vaporMu: layer.vaporMu,
-      sdM: layer.sdM,
-      nested: layer.nested,
-      tempOutC: tOut,
-      psatOutPa: psatOut,
-      pvOutPa: pvOut,
-      condensation: isCond,
-    });
-  });
-
-  const condensingInterfaces = interstitialExempt
-    ? []
-    : interfaces.filter((i) => i.condensation);
-
-  return {
-    key,
-    name,
-    rt: rtSection,
-    u: uSection,
-    sdTotalM,
-    hasInfiniteBarrier,
-    interstitialExempt,
-    surface: {
-      tsiC,
-      fRsi,
-      psatTsiPa,
-      hrsiPct,
-      hasCondensation: hasSurfaceCond,
-      hasMoldRisk,
-    },
-    interfaces,
-    layers: layerRows,
-    hasInterstitialCondensation: !interstitialExempt && condensingInterfaces.length > 0,
-    condensingInterfaces,
-  };
 }
 
 export function computeHygrothermalAnalysis(
@@ -860,83 +694,119 @@ export function computeHygrothermalAnalysis(
   const tDewIntC = dewPointFromVaporPa(pviPa);
   const tDewExtC = dewPointFromVaporPa(pvePa);
 
-  // Run exact independent Glaser condensation analysis on Section A (Aislación) & Section B (Estructura)
-  // per Res. Ex. 1802 §1.1 (al menos dos secciones: mayor Rt y menor Rt)
-  const sectionA = runGlaserSection(
-    'A',
-    hasFraming ? 'Sección A · Aislación' : 'Sección única',
-    secALayers,
-    rsi,
-    rse,
-    tiC,
-    teC,
-    pviPa,
-    pvePa
+  const deltaT = tiC - teC;
+  const flatLayers = secALayers;
+
+  // Surface condensation check (interior face) — Res. Ex. 1802 §1.1 (φsicr = 100%, moho opcional = 80%)
+  const tsiC = rt > 0 ? tiC - (rsi * deltaT) / rt : tiC;
+  const fRsi = Math.abs(deltaT) > 0.01 ? (tsiC - teC) / deltaT : 1;
+  const psatTsiPa = saturationVaporPressurePa(tsiC);
+  const hrsiPct = psatTsiPa > 0 ? Math.min(100, (pviPa / psatTsiPa) * 100) : 0;
+  const hasSurfaceCond = pviPa >= psatTsiPa && deltaT > 0;
+  const hasMoldRisk = !hasSurfaceCond && hrsiPct >= 80 && deltaT > 0;
+
+  // Vapor resistance totals (Res. Ex. 1802 §1.3 & Nota p.3: μ = inf -> 1×10⁶)
+  const firstInfIdx = flatLayers.findIndex((l) => l.sdM === 'inf' || l.vaporMu === 'inf');
+  const hasInfiniteBarrier = firstInfIdx !== -1;
+  const interstitialExempt =
+    flatLayers.length > 0 &&
+    (flatLayers[0].sdM === 'inf' || flatLayers[0].vaporMu === 'inf');
+
+  const finiteSdTotal = flatLayers.reduce(
+    (s, l) => s + (typeof l.sdM === 'number' ? Math.max(0, l.sdM) : 0),
+    0
   );
-  const sectionB = runGlaserSection(
-    'B',
-    hasFraming ? 'Sección B · Estructura' : 'Sección única',
-    secBLayers,
-    rsi,
-    rse,
-    tiC,
-    teC,
-    pviPa,
-    pvePa
-  );
+  const hasAnySd = flatLayers.some((l) => l.sdM !== null);
+  const sdTotalM: number | 'inf' | null = !hasAnySd
+    ? null
+    : hasInfiniteBarrier
+    ? 'inf'
+    : Math.round(finiteSdTotal * 1000) / 1000;
 
-  // Determine worst-case overall status across Section A and Section B
-  const surfFailA = sectionA.surface.hasCondensation || sectionA.surface.hasMoldRisk;
-  const surfFailB = sectionB.surface.hasCondensation || sectionB.surface.hasMoldRisk;
-  const failedSurfaceSection: 'A' | 'B' | 'ambas' | null = hasFraming
-    ? surfFailA && surfFailB
-      ? 'ambas'
-      : surfFailB
-      ? 'B'
-      : surfFailA
-      ? 'A'
-      : null
-    : null;
+  const interfaces: GlaserInterface[] = [];
+  let cumR = rsi;
+  let cumSd = 0;
 
-  const intFailA = sectionA.hasInterstitialCondensation;
-  const intFailB = sectionB.hasInterstitialCondensation;
-  const failedInterstitialSection: 'A' | 'B' | 'ambas' | null = hasFraming
-    ? intFailA && intFailB
-      ? 'ambas'
-      : intFailB
-      ? 'B'
-      : intFailA
-      ? 'A'
-      : null
-    : null;
+  const tempAt = (r: number) => (rt > 0 ? tiC - (r * deltaT) / rt : tiC);
+  const pvAt = (layerIdxCompleted: number, sdAccum: number): number => {
+    if (hasInfiniteBarrier) {
+      return layerIdxCompleted <= firstInfIdx ? pviPa : pvePa;
+    }
+    if (finiteSdTotal <= 0) {
+      return pviPa;
+    }
+    const frac = Math.min(1, Math.max(0, sdAccum / finiteSdTotal));
+    return pviPa - (pviPa - pvePa) * frac;
+  };
 
-  // Worst surface metrics (lowest Tsi / highest HRsi — typically Section B framing thermal bridge)
-  const worstSurface =
-    hasFraming && sectionB.surface.tsiC < sectionA.surface.tsiC
-      ? sectionB.surface
-      : sectionA.surface;
-  const overallHasSurfaceCond =
-    sectionA.surface.hasCondensation || sectionB.surface.hasCondensation;
-  const overallHasMoldRisk =
-    !overallHasSurfaceCond &&
-    (sectionA.surface.hasMoldRisk || sectionB.surface.hasMoldRisk);
+  // Interface 0: Interior surface (Cara A)
+  const t0 = tempAt(cumR);
+  const psat0 = saturationVaporPressurePa(t0);
+  interfaces.push({
+    index: 0,
+    label: 'Sup. interior',
+    cumR,
+    cumSdM: 0,
+    tempC: t0,
+    psatPa: psat0,
+    pvPa: pviPa,
+    condensation: !interstitialExempt && pviPa > psat0 && deltaT > 0,
+    excessPa: Math.max(0, pviPa - psat0),
+  });
 
-  // Primary interstitial view fallback: show failing section if only one fails
-  const primarySection =
-    hasFraming && intFailB && !intFailA ? sectionB : sectionA;
+  const layerRows: HygrothermalLayerRow[] = [];
 
-  const combinedCondensing = hasFraming
-    ? [...sectionA.condensingInterfaces, ...sectionB.condensingInterfaces]
-    : sectionA.condensingInterfaces;
+  flatLayers.forEach((layer, idx) => {
+    cumR += layer.rValue;
+    if (typeof layer.sdM === 'number') {
+      cumSd += Math.max(0, layer.sdM);
+    }
+    const passedInf = hasInfiniteBarrier && idx >= firstInfIdx;
+    const tOut = tempAt(cumR);
+    const psatOut = saturationVaporPressurePa(tOut);
+    const pvOut = pvAt(idx + 1, cumSd);
+    const isCond = !interstitialExempt && pvOut > psatOut && deltaT > 0;
+
+    interfaces.push({
+      index: idx + 1,
+      label: layer.label,
+      cumR,
+      cumSdM: passedInf ? 'inf' : cumSd,
+      tempC: tOut,
+      psatPa: psatOut,
+      pvPa: pvOut,
+      condensation: isCond,
+      excessPa: Math.max(0, pvOut - psatOut),
+    });
+
+    layerRows.push({
+      id: layer.id,
+      label: layer.label,
+      thicknessMm: layer.thicknessMm,
+      lambdaOrR: layer.lambdaOrR,
+      rValue: layer.rValue,
+      vaporMu: layer.vaporMu,
+      sdM: layer.sdM,
+      nested: layer.nested,
+      tempOutC: tOut,
+      psatOutPa: psatOut,
+      pvOutPa: pvOut,
+      condensation: isCond,
+    });
+  });
+
+  const condensingInterfaces = interstitialExempt
+    ? []
+    : interfaces.filter((i) => i.condensation);
 
   return {
     rsi,
     rse,
     rt,
     u,
-    sdTotalM: primarySection.sdTotalM,
-    hasInfiniteBarrier: primarySection.hasInfiniteBarrier,
-    interstitialExempt: sectionA.interstitialExempt && sectionB.interstitialExempt,
+    sdTotalM,
+    hasInfiniteBarrier,
+    interstitialExempt,
     climate: { ...climate, tiC, hriPct, teC, hrePct },
     pviPa,
     pvePa,
@@ -945,22 +815,18 @@ export function computeHygrothermalAnalysis(
     tDewIntC,
     tDewExtC,
     surface: {
-      tsiC: worstSurface.tsiC,
-      fRsi: worstSurface.fRsi,
-      psatTsiPa: worstSurface.psatTsiPa,
-      hrsiPct: worstSurface.hrsiPct,
-      hasCondensation: overallHasSurfaceCond,
-      hasMoldRisk: overallHasMoldRisk,
+      tsiC,
+      fRsi,
+      psatTsiPa,
+      hrsiPct,
+      hasCondensation: hasSurfaceCond,
+      hasMoldRisk,
     },
-    interfaces: primarySection.interfaces,
-    layers: primarySection.layers,
+    interfaces,
+    layers: layerRows,
     exemptCladdingLayers,
-    hasInterstitialCondensation: intFailA || intFailB,
-    condensingInterfaces: combinedCondensing,
+    hasInterstitialCondensation: !interstitialExempt && condensingInterfaces.length > 0,
+    condensingInterfaces,
     thermalBreakdown,
-    sectionA,
-    sectionB,
-    failedSurfaceSection,
-    failedInterstitialSection,
   };
 }

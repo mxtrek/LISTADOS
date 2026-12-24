@@ -249,22 +249,10 @@ export function HygrothermalPanel({
   const [isRecOpen, setIsRecOpen] = useState(false);
   const [appliedRecNote, setAppliedRecNote] = useState<string | null>(null);
   const [showUDetail, setShowUDetail] = useState(false);
-  const [activeGlaserKey, setActiveGlaserKey] = useState<'A' | 'B'>('A');
   const result = useMemo(
     () => computeHygrothermalAnalysis(spec, climate),
     [spec, climate]
   );
-
-  const hasFraming = result.thermalBreakdown.hasFraming;
-  const activeSection =
-    hasFraming && activeGlaserKey === 'B' ? result.sectionB : result.sectionA;
-  const worstSurfaceKey: 'A' | 'B' | null = hasFraming
-    ? result.sectionB.surface.tsiC < result.sectionA.surface.tsiC
-      ? 'B'
-      : 'A'
-    : null;
-  const fmtSectionTag = (s: 'A' | 'B' | 'ambas' | null) =>
-    s === 'ambas' ? 'Ambas sec.' : s ? `Sec. ${s}` : null;
 
   const handleUpdatePrimaryFraming = (patch: {
     studSpacingCm?: number;
@@ -558,18 +546,10 @@ export function HygrothermalPanel({
             </div>
             <div className={`mt-1 font-display text-lg font-bold leading-tight print:mt-0.5 print:text-sm ${surfaceStatus.color}`}>
               {surfaceStatus.label}
-              {result.failedSurfaceSection && (
-                <span className="ml-1.5 font-mono text-[10px] font-semibold align-middle opacity-90">
-                  ({fmtSectionTag(result.failedSurfaceSection)})
-                </span>
-              )}
             </div>
             <div className="font-mono text-[10px] text-slate-600 mt-0.5 tabular-nums print:text-[8.5px]">
               Tsi {result.surface.tsiC.toFixed(1)}°C · HRsi {result.surface.hrsiPct.toFixed(0)}% · fRsi{' '}
               {result.surface.fRsi.toFixed(2)}
-              {worstSurfaceKey && (
-                <span className="text-slate-500"> · peor Sec. {worstSurfaceKey}</span>
-              )}
             </div>
             <div className="font-mono text-[10px] text-slate-500 tabular-nums print:text-[8.5px]">
               T rocío int. {result.tDewIntC.toFixed(1)}°C
@@ -583,36 +563,18 @@ export function HygrothermalPanel({
             </div>
             <div className={`mt-1 font-display text-lg font-bold leading-tight print:mt-0.5 print:text-sm ${interstitialStatus.color}`}>
               {interstitialStatus.label}
-              {result.failedInterstitialSection && (
-                <span className="ml-1.5 font-mono text-[10px] font-semibold align-middle opacity-90">
-                  ({fmtSectionTag(result.failedInterstitialSection)})
-                </span>
-              )}
             </div>
             <div className="font-mono text-[10px] text-slate-600 mt-0.5 tabular-nums print:text-[8.5px]">
               {result.interstitialExempt
                 ? 'Barrera interior μ=∞ (Res. 1802 §1.3)'
                 : result.hasInterstitialCondensation
-                ? hasFraming
-                  ? `Condensa en ${
-                      result.failedInterstitialSection === 'ambas'
-                        ? `Sec. A (${result.sectionA.condensingInterfaces.length}) y Sec. B (${result.sectionB.condensingInterfaces.length})`
-                        : result.failedInterstitialSection === 'B'
-                        ? `Sec. B (${result.sectionB.condensingInterfaces.length} ${
-                            result.sectionB.condensingInterfaces.length === 1 ? 'interfaz' : 'interfaces'
-                          })`
-                        : `Sec. A (${result.sectionA.condensingInterfaces.length} ${
-                            result.sectionA.condensingInterfaces.length === 1 ? 'interfaz' : 'interfaces'
-                          })`
-                    }`
-                  : `${result.condensingInterfaces.length} ${
-                      result.condensingInterfaces.length === 1 ? 'interfaz afectada' : 'interfaces afectadas'
-                    }`
+                ? `${result.condensingInterfaces.length} ${
+                    result.condensingInterfaces.length === 1 ? 'interfaz afectada' : 'interfaces afectadas'
+                  }`
                 : 'Sin planos con Pv > Psat'}
             </div>
             <div className="font-mono text-[10px] text-slate-500 tabular-nums print:text-[8.5px]">
-              Sd {hasFraming ? `Sec. ${activeSection.key}` : 'total'} ={' '}
-              {activeSection.sdTotalM !== null ? `${formatSdM(activeSection.sdTotalM)} m` : '—'}
+              Sd total = {result.sdTotalM !== null ? `${formatSdM(result.sdTotalM)} m` : '—'}
             </div>
           </div>
         </div>
@@ -956,71 +918,10 @@ export function HygrothermalPanel({
           </div>
         )}
 
-        {/* Independent Glaser section selector (Res. Ex. 1802 §1.1 / NCh 1973) */}
-        {hasFraming && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="no-print inline-flex flex-wrap items-center gap-1.5">
-              {([result.sectionA, result.sectionB] as const).map((sec) => {
-                const isSelected = activeSection.key === sec.key;
-                const hasIssue =
-                  sec.hasInterstitialCondensation ||
-                  sec.surface.hasCondensation ||
-                  sec.surface.hasMoldRisk;
-                const hasSevere =
-                  sec.hasInterstitialCondensation || sec.surface.hasCondensation;
-                return (
-                  <button
-                    key={sec.key}
-                    type="button"
-                    onClick={() => setActiveGlaserKey(sec.key)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-blue-700 text-white border-blue-700'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        hasSevere
-                          ? isSelected
-                            ? 'bg-red-300'
-                            : 'bg-red-500'
-                          : hasIssue
-                          ? isSelected
-                            ? 'bg-amber-300'
-                            : 'bg-amber-500'
-                          : isSelected
-                          ? 'bg-emerald-300'
-                          : 'bg-emerald-500'
-                      }`}
-                    />
-                    <span>
-                      Sección {sec.key} · {sec.name}
-                    </span>
-                    <span
-                      className={`font-mono text-[10px] tabular-nums ${
-                        isSelected ? 'text-blue-100' : 'text-slate-500'
-                      }`}
-                    >
-                      (Rt {sec.rt.toFixed(2)})
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="text-[10.5px] font-mono text-slate-500 print:text-[8.5px]">
-              <span className="hidden print:inline font-semibold text-slate-700">
-                Sección {activeSection.key} · {activeSection.name} (Rt {activeSection.rt.toFixed(2)} m²K/W) ·{' '}
-              </span>
-              Análisis independiente por sección (Res. Ex. 1802 §1.1)
-            </div>
-          </div>
-        )}
-
         {/* Glaser SVG chart */}
         <GlaserChart
-          interfaces={activeSection.interfaces}
-          hasCondensation={activeSection.hasInterstitialCondensation}
+          interfaces={result.interfaces}
+          hasCondensation={result.hasInterstitialCondensation}
         />
 
         {/* Recommendations trigger right under the condensation chart */}
@@ -1059,38 +960,8 @@ export function HygrothermalPanel({
         </div>
 
         {/* Per-layer calculation table */}
-        {(activeSection.layers.length > 0 || result.exemptCladdingLayers.length > 0) && (
+        {(result.layers.length > 0 || result.exemptCladdingLayers.length > 0) && (
           <div className="space-y-1.5 print:space-y-1 print-avoid-break">
-            {hasFraming && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-600 px-0.5 print:text-[8.5px]">
-                <span>
-                  Detalle higrotérmico ·{' '}
-                  <strong className="text-slate-800">
-                    Sección {activeSection.key} ({activeSection.name})
-                  </strong>{' '}
-                  — Rt {activeSection.rt.toFixed(2)} m²K/W · Tsi {activeSection.surface.tsiC.toFixed(1)}°C
-                </span>
-                <span className="font-mono text-slate-500 tabular-nums">
-                  Sec. A: Rt {result.sectionA.rt.toFixed(2)} (
-                  {result.sectionA.hasInterstitialCondensation
-                    ? 'Cond.'
-                    : result.sectionA.surface.hasCondensation
-                    ? 'Sup.'
-                    : result.sectionA.surface.hasMoldRisk
-                    ? 'Moho'
-                    : 'OK'}
-                  ) · Sec. B: Rt {result.sectionB.rt.toFixed(2)} (
-                  {result.sectionB.hasInterstitialCondensation
-                    ? 'Cond.'
-                    : result.sectionB.surface.hasCondensation
-                    ? 'Sup.'
-                    : result.sectionB.surface.hasMoldRisk
-                    ? 'Moho'
-                    : 'OK'}
-                  )
-                </span>
-              </div>
-            )}
             <div className="overflow-x-auto border border-slate-200 rounded print:border-slate-300 print:overflow-visible">
               <table className="w-full text-[11px] print:text-[8.5px]">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 print:border-slate-300">
@@ -1118,18 +989,18 @@ export function HygrothermalPanel({
                     <td className="px-2 py-1.5 text-right font-mono tabular-nums print:px-1 print:py-0.5">—</td>
                     <td className="px-2 py-1.5 text-right font-mono tabular-nums print:px-1 print:py-0.5">—</td>
                     <td className="px-2 py-1.5 text-right font-mono tabular-nums print:px-1 print:py-0.5">
-                      {activeSection.surface.tsiC.toFixed(1)}
+                      {result.surface.tsiC.toFixed(1)}
                     </td>
                     <td className="px-2 py-1.5 text-right font-mono tabular-nums print:px-1 print:py-0.5">
-                      {Math.round(activeSection.surface.psatTsiPa)}
+                      {Math.round(result.surface.psatTsiPa)}
                     </td>
                     <td className="px-2 py-1.5 text-right font-mono tabular-nums print:px-1 print:py-0.5">
                       {Math.round(result.pviPa)}
                     </td>
                     <td className="px-2.5 py-1.5 text-center font-semibold print:px-1.5 print:py-0.5">
-                      {activeSection.surface.hasCondensation ? (
+                      {result.surface.hasCondensation ? (
                         <span className="text-red-700">Condensa</span>
-                      ) : activeSection.surface.hasMoldRisk ? (
+                      ) : result.surface.hasMoldRisk ? (
                         <span className="text-amber-700">Moho</span>
                       ) : (
                         <span className="text-emerald-700">OK</span>
@@ -1137,7 +1008,7 @@ export function HygrothermalPanel({
                     </td>
                   </tr>
 
-                  {activeSection.layers.map((row) => (
+                  {result.layers.map((row) => (
                     <tr
                       key={row.id}
                       className={
@@ -1178,7 +1049,7 @@ export function HygrothermalPanel({
                         {Math.round(row.pvOutPa)}
                       </td>
                       <td className="px-2.5 py-1.5 text-center font-semibold print:px-1.5 print:py-0.5">
-                        {activeSection.interstitialExempt ? (
+                        {result.interstitialExempt ? (
                           <span className="text-slate-500">Exento</span>
                         ) : row.condensation ? (
                           <span className="text-red-700">Condensa</span>
