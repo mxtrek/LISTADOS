@@ -54,7 +54,19 @@
   background-color: #94a3b8;
 }
 
+@page {
+  size: portrait;
+  margin: 8mm 10mm;
+}
+
 @media print {
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   header,
   .no-print {
     display: none !important;
@@ -63,6 +75,11 @@
   body,
   html {
     background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
   }
 
   .print-full {
@@ -72,5 +89,33 @@
     margin: 0 !important;
     box-shadow: none !important;
     border: none !important;
+  }
+
+  .print-sheet-wrapper {
+    display: flex !important;
+    flex-direction: column !important;
+    min-height: 256mm !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .print-sheet-footer {
+    margin-top: auto !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .print-card,
+  .print-avoid-break {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    box-shadow: none !important;
+  }
+
+  .drafting-grid {
+    background-image: none !important;
+    background-color: #ffffff !important;
   }
 }

@@ -29,6 +29,7 @@ import { resolveFreeModeOptions } from '../data/hygrothermal';
 interface SectionDiagramProps {
   spec: AssemblySpec;
   onFreeLayersChange?: (next: FreeLayer[]) => void;
+  onRequestPrint?: () => void;
 }
 
 function getHatchUrl(hatchKey: string): { fill: string; stroke: string } {
@@ -73,7 +74,7 @@ function coreVisualWidth(
   return Math.max(66, Math.min(210, effectiveMm * 1.25));
 }
 
-export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps) {
+export function SectionDiagram({ spec, onFreeLayersChange, onRequestPrint }: SectionDiagramProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [showHatchOptions, setShowHatchOptions] = useState(false);
@@ -1058,10 +1059,10 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
   const coreCalloutX = coreStartX + corePx / 2;
 
   return (
-    <div className="bg-white border border-slate-200 rounded-md overflow-hidden print-card">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-200 bg-slate-50/70">
+    <div className="bg-white border border-slate-200 rounded-md overflow-hidden print-card print:border-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 print:px-3 print:py-1 print:border-slate-300">
         <div className="flex items-center gap-2 min-w-0">
-          <h2 className="font-display text-base font-bold uppercase tracking-wide text-slate-900 truncate">
+          <h2 className="font-display text-base font-bold uppercase tracking-wide text-slate-900 truncate print:text-xs">
             Corte en planta
           </h2>
           {canDragInDiagram && (
@@ -1104,7 +1105,7 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => (onRequestPrint ? onRequestPrint() : window.print())}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
@@ -1266,11 +1267,11 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
         </div>
       </div>
 
-      <div className="drafting-grid p-3 overflow-x-auto">
+      <div className="drafting-grid p-3 overflow-x-auto print:p-1.5 print:overflow-visible">
         <svg
           ref={svgRef}
           viewBox={`0 0 ${vbWidth} ${vbHeight}`}
-          className={`w-full h-auto block ${
+          className={`w-full h-auto block print:max-h-[255px] print:mx-auto ${
             svgDrag?.active ? 'cursor-grabbing select-none' : ''
           }`}
           style={canDragInDiagram ? { touchAction: 'none' } : undefined}

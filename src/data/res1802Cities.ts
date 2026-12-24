@@ -770,7 +770,10 @@ export const RES_1802_CITIES: ClimateCityPreset[] = [
   }),
 
   // ZONA I
-  ...buildCluster('I', 1.8, 98, ['Aysén', 'Cisnes', 'Guaitecas']),
+  makeEntry('i_aysen', 'Aysén (Puerto Aysén)', 'I', 1.8, 98, {
+    note: 'Res. Ex. 1802 Anexo 1 · Proyecto PPDA (Art. 18, Tabla N° 11)',
+  }),
+  ...buildCluster('I', 1.8, 98, ['Cisnes', 'Guaitecas']),
   ...buildCluster('I', -0.4, 95, ['Chile Chico', 'Coihaique', 'Lago Verde', 'Río Ibáñez']),
   ...buildCluster('I', -1.6, 93, [
     'Cabo de Hornos',
@@ -842,3 +845,34 @@ export const RES_1802_MACROZONAS: MacrozonaPreset[] = [
   { id: 'macro_hi', label: 'Macrozona H/I', teC: -1.6, hrePct: 93, note: 'Sin (p)' },
   { id: 'macro_hi_p', label: 'Macrozona H/I(p)', teC: -5.6, hrePct: 86, note: 'Futaleufú y Palena' },
 ];
+
+export interface PpdaWallRequirement {
+  cityIds: string[];
+  programName: string;
+  reference: string;
+  pdfFile: string;
+  heavyMaxU: number;
+  heavyMinRt: number;
+  heavyMinR100: number;
+  lightMaxU: number;
+  lightMinRt: number;
+  lightMinR100: number;
+}
+
+/**
+ * Proyecto PPDA Puerto Aysén — Artículo 18, Tabla N° 11 y Tabla N° 12 (Folio 1265–1266).
+ * Muro pesado: hormigón armado, albañilerías y similares.
+ * Muro liviano: tabiquería de madera, entramado de perfiles metálicos, paneles SIP y similares.
+ */
+export const PPDA_AYSEN_REQUIREMENT: PpdaWallRequirement = {
+  cityIds: ['i_aysen'],
+  programName: 'PPDA Puerto Aysén',
+  reference: 'Art. 18 · Tabla N° 11',
+  pdfFile: 'assets/aistudio/Folio_1263-1274_331d6b05.pdf',
+  heavyMaxU: 0.35,
+  heavyMinRt: 2.86,
+  heavyMinR100: 286,
+  lightMaxU: 0.25,
+  lightMinRt: 4.0,
+  lightMinR100: 400,
+};

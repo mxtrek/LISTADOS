@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Bookmark,
   BookmarkCheck,
@@ -13,7 +14,12 @@ import type {
   FireSolution,
   SavedAssembly,
 } from './types/assembly';
-import { LOGO_PATH, PRESET_ASSEMBLIES, cloneFreeLayer } from './data/catalogOptions';
+import {
+  LOGO_PATH,
+  PRESET_ASSEMBLIES,
+  cloneFreeLayer,
+  computeTotalThicknessMm,
+} from './data/catalogOptions';
 import { FIRE_SOLUTIONS } from './data/fireSolutions';
 import { ACOUSTIC_SOLUTIONS } from './data/acousticSolutions';
 import { matchAcousticSolutions, matchFireSolutions } from './utils/matcher';
@@ -25,6 +31,8 @@ import { CatalogExplorer } from './components/CatalogExplorer';
 import { SavedAssemblies } from './components/SavedAssemblies';
 import { NormativeGuide } from './components/NormativeGuide';
 import { SaveDetailModal } from './components/SaveDetailModal';
+import { PrintTitleModal, buildDefaultWallTitle } from './components/PrintTitleModal';
+import { PrintCatalogSummary } from './components/PrintCatalogSummary';
 import { resolveFreeModeOptions } from './data/hygrothermal';
 
 type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas';
@@ -51,9 +59,31 @@ export default function App() {
   }));
   const [savedItems, setSavedItems] = useState<SavedAssembly[]>(loadInitialSaved);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [printTitle, setPrintTitle] = useState('');
   const [justSaved, setJustSaved] = useState(false);
   const leftPaneRef = useRef<HTMLElement>(null);
   const rightPaneRef = useRef<HTMLElement>(null);
+
+  const handleOpenPrintModal = () => {
+    setPrintTitle(buildDefaultWallTitle(spec));
+    setIsPrintModalOpen(true);
+  };
+
+  const handleConfirmPrint = (title: string) => {
+    const cleanTitle = title.trim() || buildDefaultWallTitle(spec);
+    const prevDocumentTitle = document.title;
+    flushSync(() => {
+      setPrintTitle(cleanTitle);
+      setIsPrintModalOpen(false);
+    });
+    document.title = cleanTitle;
+    const restoreTitle = () => {
+      document.title = prevDocumentTitle;
+    };
+    window.addEventListener('afterprint', restoreTitle, { once: true });
+    window.print();
+  };
 
   const scrollPanesToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -331,10 +361,45 @@ export default function App() {
             </aside>
             <section
               ref={rightPaneRef}
-              className="space-y-4 min-w-0 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll print:overflow-visible print:h-auto print:py-0"
+              className="space-y-4 min-w-0 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll print:overflow-visible print:h-auto print:py-0 print:space-y-0 print-sheet-wrapper"
             >
+              {/* Print-only executive header (logo top + wall title) */}
+              <div className="hidden print:flex items-center justify-between gap-4 pb-2.5 border-b-2 border-slate-900 print-avoid-break">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={LOGO_PATH}
+                    alt="MAS — Max Ampuero Simpson"
+                    className="w-12 h-12 object-contain shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="font-mono text-[8.5px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                      Ficha técnica · Solución constructiva
+                    </div>
+                    <h1 className="font-display text-xl font-bold uppercase tracking-wide text-slate-900 leading-tight">
+                      {printTitle || buildDefaultWallTitle(spec)}
+                    </h1>
+                  </div>
+                </div>
+                <div className="text-right shrink-0 font-mono text-[9px] text-slate-600 leading-snug">
+                  <div className="font-semibold text-slate-900">
+                    Espesor total: {computeTotalThicknessMm(spec)} mm
+                  </div>
+                  <div>
+                    Modo: {spec.mode === 'libres' ? 'Capas libres' : 'Materiales listados'}
+                  </div>
+                  <div>
+                    {new Date().toLocaleDateString('es-CL', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
+                    })}
+                  </div>
+                </div>
+              </div>
+
               <SectionDiagram
                 spec={spec}
+                onRequestPrint={handleOpenPrintModal}
                 onFreeLayersChange={(nextLayers) =>
                   setSpec((prev) => ({ ...prev, mode: 'libres', freeLayers: nextLayers }))
                 }
@@ -355,30 +420,72 @@ export default function App() {
                         />
                       )}
                       {showCatalog && (
-                        <ResultsPanel
-                          spec={spec}
-                          fireResults={fireResults}
-                          acousticResults={acousticResults}
-                          onLoadFire={handleLoadFireSolution}
-                          onLoadAcoustic={handleLoadAcousticSolution}
-                          showFire={opts.verifyFire}
-                          showAcoustic={opts.verifyAcoustic}
-                          showThermal={opts.verifyThermal}
-                        />
+                        <>
+                          <PrintCatalogSummary
+                            spec={spec}
+                            fireResults={fireResults}
+                            acousticResults={acousticResults}
+                            showFire={opts.verifyFire}
+                            showAcoustic={opts.verifyAcoustic}
+                            showThermal={opts.verifyThermal}
+                          />
+                          <div className="print:hidden">
+                            <ResultsPanel
+                              spec={spec}
+                              fireResults={fireResults}
+                              acousticResults={acousticResults}
+                              onLoadFire={handleLoadFireSolution}
+                              onLoadAcoustic={handleLoadAcousticSolution}
+                              showFire={opts.verifyFire}
+                              showAcoustic={opts.verifyAcoustic}
+                              showThermal={opts.verifyThermal}
+                            />
+                          </div>
+                        </>
                       )}
                     </>
                   );
                 }
                 return (
-                  <ResultsPanel
-                    spec={spec}
-                    fireResults={fireResults}
-                    acousticResults={acousticResults}
-                    onLoadFire={handleLoadFireSolution}
-                    onLoadAcoustic={handleLoadAcousticSolution}
-                  />
+                  <>
+                    <PrintCatalogSummary
+                      spec={spec}
+                      fireResults={fireResults}
+                      acousticResults={acousticResults}
+                    />
+                    <div className="print:hidden">
+                      <ResultsPanel
+                        spec={spec}
+                        fireResults={fireResults}
+                        acousticResults={acousticResults}
+                        onLoadFire={handleLoadFireSolution}
+                        onLoadAcoustic={handleLoadAcousticSolution}
+                      />
+                    </div>
+                  </>
                 );
               })()}
+
+              {/* Print-only footer pinned to the bottom of the single portrait sheet */}
+              <div className="hidden print:flex items-end justify-between gap-4 pt-2.5 border-t-2 border-slate-900 print-sheet-footer">
+                <div className="leading-snug">
+                  <div className="font-display text-sm font-bold tracking-wide text-slate-900">
+                    MAX AMPUERO SIMPSON
+                  </div>
+                  <div className="text-[9.5px] font-semibold text-slate-700">
+                    ARQUITECTO · ASESOR SUSTENTABLE
+                  </div>
+                  <div className="font-mono text-[8.5px] text-slate-500 mt-0.5">
+                    CES | CVS | CEV | MINERGIE | ENV SP
+                  </div>
+                </div>
+                <div className="text-right leading-snug text-[9px] text-slate-600">
+                  <div className="font-medium text-blue-800">mampuero@runbox.com</div>
+                  <div className="font-mono text-[8px] text-slate-500 mt-0.5">
+                    NCh 853 · NCh 1973 · Res. Ex. 1802 · Art. 4.1.10 OGUC
+                  </div>
+                </div>
+              </div>
             </section>
           </div>
         )}
@@ -413,6 +520,15 @@ export default function App() {
           topAcoustic={acousticResults[0]}
           onCancel={() => setIsSaveModalOpen(false)}
           onConfirm={handleConfirmSave}
+        />
+      )}
+
+      {isPrintModalOpen && (
+        <PrintTitleModal
+          spec={spec}
+          initialTitle={printTitle}
+          onCancel={() => setIsPrintModalOpen(false)}
+          onConfirm={handleConfirmPrint}
         />
       )}
     </div>

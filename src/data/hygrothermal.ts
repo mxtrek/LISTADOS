@@ -2,6 +2,7 @@ import type { AssemblySpec, FreeModeOptions, HygrothermalClimate } from '../type
 import { getAirCavityResistance, getLayerSdM } from './ditecMaterials';
 import {
   LEGACY_CITY_ID_MAP,
+  PPDA_AYSEN_REQUIREMENT,
   RES_1802_CITIES,
   RES_1802_CITY_MAP,
   RES_1802_INDOOR_DEFAULTS,
@@ -69,6 +70,97 @@ export function findCityOrMacro(cityId: string): {
     return { kind: 'macro', label: macro.label };
   }
   return { kind: 'custom', label: 'Personalizada' };
+}
+
+export interface WallMassClassification {
+  kind: 'liviano' | 'pesado';
+  label: 'Muro liviano' | 'Muro pesado';
+  reason: string;
+}
+
+export interface PpdaCompliance {
+  programName: string;
+  reference: string;
+  pdfFile: string;
+  wallMass: WallMassClassification;
+  maxU: number;
+  minRt: number;
+  minR100: number;
+  meets: boolean;
+}
+
+/**
+ * Classifies a wall assembly as Muro pesado (concrete/masonry) or Muro liviano
+ * (wood/steel stud framing, SIP/EPS panels, etc.) per PPDA Art. 18 footnotes.
+ */
+export function classifyWallMass(spec: AssemblySpec): WallMassClassification {
+  if (spec.mode === 'libres') {
+    const freeLayers = (spec.freeLayers ?? []).filter(
+      (l) => !l.hygroExempt && l.hatch !== 'quadro_40x25'
+    );
+    const heavyLayer = freeLayers.find(
+      (l) => (l.hatch === 'concrete' || l.hatch === 'brick') && l.thicknessMm >= 50
+    );
+    if (heavyLayer) {
+      return {
+        kind: 'pesado',
+        label: 'Muro pesado',
+        reason: heavyLayer.hatch === 'concrete' ? 'Contiene hormigón' : 'Contiene albañilería',
+      };
+    }
+    return {
+      kind: 'liviano',
+      label: 'Muro liviano',
+      reason: 'Tabiquería, entramado metálico/madera o panel liviano',
+    };
+  }
+
+  if (
+    spec.coreType === 'hormigon' ||
+    spec.coreType === 'albanileria' ||
+    spec.coreType === 'bloque_hormigon' ||
+    spec.coreType === 'icf'
+  ) {
+    return {
+      kind: 'pesado',
+      label: 'Muro pesado',
+      reason: 'Hormigón armado, albañilería o bloque macizo',
+    };
+  }
+
+  return {
+    kind: 'liviano',
+    label: 'Muro liviano',
+    reason: 'Tabiquería de madera, perfiles metálicos o panel SIP/EPS',
+  };
+}
+
+export function evaluatePpdaRequirement(
+  spec: AssemblySpec,
+  cityId: string,
+  uValue: number
+): PpdaCompliance | null {
+  const mapped = LEGACY_CITY_ID_MAP[cityId] ?? cityId;
+  if (!PPDA_AYSEN_REQUIREMENT.cityIds.includes(mapped)) return null;
+
+  const wallMass = classifyWallMass(spec);
+  const isLight = wallMass.kind === 'liviano';
+  const maxU = isLight ? PPDA_AYSEN_REQUIREMENT.lightMaxU : PPDA_AYSEN_REQUIREMENT.heavyMaxU;
+  const minRt = isLight ? PPDA_AYSEN_REQUIREMENT.lightMinRt : PPDA_AYSEN_REQUIREMENT.heavyMinRt;
+  const minR100 = isLight
+    ? PPDA_AYSEN_REQUIREMENT.lightMinR100
+    : PPDA_AYSEN_REQUIREMENT.heavyMinR100;
+
+  return {
+    programName: PPDA_AYSEN_REQUIREMENT.programName,
+    reference: PPDA_AYSEN_REQUIREMENT.reference,
+    pdfFile: PPDA_AYSEN_REQUIREMENT.pdfFile,
+    wallMass,
+    maxU,
+    minRt,
+    minR100,
+    meets: uValue <= maxU + 1e-6,
+  };
 }
 
 /**

@@ -18,6 +18,7 @@ import { formatSdM, formatVaporMu, getLayerSdM } from '../data/ditecMaterials';
 import { estimateThermalPerformance } from '../data/thermalReference';
 import {
   computeHygrothermalAnalysis,
+  evaluatePpdaRequirement,
   findCityOrMacro,
   resolveClimate,
   resolveFreeModeOptions,
@@ -87,6 +88,13 @@ export function SaveDetailModal({
   );
 
   const locationInfo = findCityOrMacro(climate.cityId);
+  const ppda = useMemo(
+    () =>
+      hygro && freeOpts.hygrothermalCalc
+        ? evaluatePpdaRequirement(spec, climate.cityId, hygro.u)
+        : null,
+    [hygro, freeOpts.hygrothermalCalc, spec, climate.cityId]
+  );
   const categoryLabel =
     WALL_CATEGORY_OPTIONS.find((c) => c.value === spec.category)?.label ?? spec.category;
   const studConfigLabel =
@@ -342,6 +350,20 @@ export function SaveDetailModal({
                     </span>
                   )}
                 </div>
+
+                {ppda && (
+                  <div
+                    className={`text-[11px] rounded px-2.5 py-1.5 border ${
+                      ppda.meets
+                        ? 'bg-emerald-50/60 border-emerald-200 text-emerald-800'
+                        : 'bg-red-50/60 border-red-200 text-red-800'
+                    }`}
+                  >
+                    <strong>{ppda.programName}</strong> ({ppda.wallMass.label}): U máx.{' '}
+                    <span className="font-mono">{ppda.maxU.toFixed(2)}</span> W/m²K —{' '}
+                    <strong>{ppda.meets ? 'Cumple' : 'No cumple'}</strong>
+                  </div>
+                )}
 
                 {hygro && freeOpts.hygrothermalCalc && (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 bg-slate-50 border border-slate-200/80 rounded px-2.5 py-1.5">
