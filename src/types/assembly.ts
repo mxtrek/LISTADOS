@@ -107,10 +107,6 @@ export interface FreeLayer {
   vaporSdM?: number | null;
   hygroExempt?: boolean;
   allowCavity?: boolean;
-  /** Center-to-center stud spacing in cm (typical 40 or 60 cm) for framing cavity layers */
-  studSpacingCm?: number;
-  /** Stud face/flange width in mm (e.g. 45 mm timber, 40 mm steel C) for framing area fraction */
-  studWidthMm?: number;
   children?: FreeLayer[];
 }
 

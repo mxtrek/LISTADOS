@@ -1,4 +1,4 @@
-import type { AssemblySpec, FreeLayer, FreeModeOptions, HygrothermalClimate } from '../types/assembly';
+import type { AssemblySpec, FreeModeOptions, HygrothermalClimate } from '../types/assembly';
 import { getAirCavityResistance, getLayerSdM } from './ditecMaterials';
 import {
   LEGACY_CITY_ID_MAP,
@@ -211,72 +211,6 @@ export interface HygrothermalLayerRow {
   condensation: boolean;
 }
 
-export interface ThermalSectionRow {
-  id: string;
-  layerLabel: string;
-  thicknessMm: number;
-  thicknessM: number;
-  isHeterogeneous: boolean;
-  isExempt?: boolean;
-  secADescription: string;
-  secBDescription: string;
-  rA: number;
-  rB: number;
-  rEq: number;
-}
-
-export interface ThermalCalculationBreakdown {
-  isHeterogeneous: boolean;
-  hasFraming: boolean;
-  framingLayerName: string | null;
-  studSpacingCm: number | null;
-  studWidthMm: number | null;
-  fA: number;
-  fB: number;
-  totalThicknessM: number;
-  rsi: number;
-  rse: number;
-  rtSectionA: number;
-  rtSectionB: number;
-  rtUpperLimit: number;
-  rtLowerLimit: number;
-  rtFinal: number;
-  uFinal: number;
-  relativeErrorPct: number;
-  errorValid: boolean;
-  rows: ThermalSectionRow[];
-}
-
-export function getDefaultStudParams(hatch: 'steel_stud' | 'wood_stud'): {
-  spacingCm: number;
-  widthMm: number;
-} {
-  return hatch === 'steel_stud'
-    ? { spacingCm: 40, widthMm: 40 }
-    : { spacingCm: 60, widthMm: 45 };
-}
-
-export function computeFramingFractions(layer: FreeLayer): {
-  spacingCm: number;
-  widthMm: number;
-  fA: number;
-  fB: number;
-} {
-  const defaults =
-    layer.hatch === 'steel_stud'
-      ? getDefaultStudParams('steel_stud')
-      : getDefaultStudParams('wood_stud');
-  const spacingCm =
-    layer.studSpacingCm && layer.studSpacingCm > 0
-      ? layer.studSpacingCm
-      : defaults.spacingCm;
-  const widthMm =
-    layer.studWidthMm && layer.studWidthMm > 0 ? layer.studWidthMm : defaults.widthMm;
-  const fB = Math.max(0.01, Math.min(0.95, widthMm / (spacingCm * 10)));
-  const fA = 1 - fB;
-  return { spacingCm, widthMm, fA, fB };
-}
-
 export interface HygrothermalResult {
   rsi: number;
   rse: number;
@@ -305,7 +239,6 @@ export interface HygrothermalResult {
   exemptCladdingLayers: { id: string; label: string; thicknessMm: number }[];
   hasInterstitialCondensation: boolean;
   condensingInterfaces: GlaserInterface[];
-  thermalBreakdown: ThermalCalculationBreakdown;
 }
 
 interface FlatCalcLayer {
@@ -334,95 +267,40 @@ export function computeHygrothermalAnalysis(
   );
   const hrePct = Math.max(0, Math.min(100, Number.isFinite(climate.hrePct) ? climate.hrePct : 92));
 
-  const secALayers: FlatCalcLayer[] = [];
-  const secBLayers: FlatCalcLayer[] = [];
+  const flatLayers: FlatCalcLayer[] = [];
   const exemptCladdingLayers: { id: string; label: string; thicknessMm: number }[] = [];
-  const breakdownRows: ThermalSectionRow[] = [];
   const freeLayers = spec.freeLayers ?? [];
-
-  let hasFraming = false;
-  let framingLayerName: string | null = null;
-  let primarySpacingCm: number | null = null;
-  let primaryWidthMm: number | null = null;
-  let primaryFA = 1;
-  let primaryFB = 0;
-  let sumRA = 0;
-  let sumRB = 0;
-  let sumREq = 0;
-  let totalThicknessM = 0;
-
-  const fmtMuTag = (mu: number | 'inf' | null | undefined): string => {
-    if (mu === 'inf') return ', μ = ∞';
-    if (typeof mu === 'number' && Number.isFinite(mu)) return `, μ = ${mu}`;
-    return '';
-  };
 
   freeLayers.forEach((layer, idx) => {
     const code = `C${idx + 1}`;
-    const layerLabel = `Capa ${idx + 1}`;
-    const thickMm = Math.max(0, layer.thicknessMm);
-    const thickM = thickMm / 1000;
-
     if (layer.hygroExempt || layer.hatch === 'quadro_40x25') {
       exemptCladdingLayers.push({
         id: layer.id,
         label: `${code} · ${layer.name}`,
-        thicknessMm: thickMm,
-      });
-      breakdownRows.push({
-        id: layer.id,
-        layerLabel,
-        thicknessMm: thickMm,
-        thicknessM: thickM,
-        isHeterogeneous: false,
-        isExempt: true,
-        secADescription: `${layer.name} (Exento Res. Ex. 1802 §1.3)`,
-        secBDescription: `${layer.name} (Exento Res. Ex. 1802 §1.3)`,
-        rA: 0,
-        rB: 0,
-        rEq: 0,
+        thicknessMm: Math.max(0, layer.thicknessMm),
       });
       return;
     }
+    const isCavity =
+      layer.hatch === 'steel_stud' || layer.hatch === 'wood_stud' || layer.hatch === 'air';
 
-    totalThicknessM += thickM;
-    const isFraming = layer.hatch === 'steel_stud' || layer.hatch === 'wood_stud';
-    const isCavity = isFraming || layer.hatch === 'air';
-
-    if (isFraming) {
-      const fr = computeFramingFractions(layer);
-      if (!hasFraming) {
-        hasFraming = true;
-        framingLayerName = layer.name;
-        primarySpacingCm = fr.spacingCm;
-        primaryWidthMm = fr.widthMm;
-        primaryFA = fr.fA;
-        primaryFB = fr.fB;
-      }
-
+    if (isCavity) {
       const children = layer.children ?? [];
-      let secAR = 0;
-      const secAParts: string[] = [];
-
       if (children.length > 0) {
+        const bridgeFactor =
+          layer.hatch === 'steel_stud' ? 0.72 : layer.hatch === 'wood_stud' ? 0.88 : 1;
         let usedMm = 0;
+
         for (const child of children) {
           const childThick = Math.max(0, child.thicknessMm);
           usedMm += childThick;
           let childR = 0;
           if (child.lambdaWmK && child.lambdaWmK > 0 && childThick > 0) {
-            childR = childThick / 1000 / child.lambdaWmK;
-            secAParts.push(
-              `${child.name} (${childThick} mm), λ = ${child.lambdaWmK} [W/mK]${fmtMuTag(child.vaporMu)}`
-            );
+            childR = (childThick / 1000 / child.lambdaWmK) * bridgeFactor;
           } else if (child.thermalR !== undefined && child.thermalR !== null) {
-            childR = Math.max(0, child.thermalR);
-            secAParts.push(
-              `${child.name} (${childThick} mm), R = ${childR.toFixed(2)} [m²K/W]${fmtMuTag(child.vaporMu)}`
-            );
+            childR = Math.max(0, child.thermalR) * bridgeFactor;
           }
-          secAR += childR;
-          secALayers.push({
+          flatLayers.push({
             id: child.id,
             label: `${code} ↳ ${child.name}`,
             thicknessMm: childThick,
@@ -437,12 +315,10 @@ export function computeHygrothermalAnalysis(
           });
         }
 
-        const remMm = Math.max(0, thickMm - usedMm);
+        const remMm = Math.max(0, layer.thicknessMm - usedMm);
         if (remMm >= 5) {
           const airR = getAirCavityResistance(remMm);
-          secAR += airR;
-          secAParts.push(`Aire residual (${Math.round(remMm)} mm), R = ${airR.toFixed(2)} [m²K/W]`);
-          secALayers.push({
+          flatLayers.push({
             id: `${layer.id}-air-rem`,
             label: `${code} · Aire residual`,
             thicknessMm: Math.round(remMm * 10) / 10,
@@ -454,157 +330,15 @@ export function computeHygrothermalAnalysis(
           });
         }
       } else {
-        const airR = getAirCavityResistance(thickMm);
-        secAR = airR;
-        secAParts.push(`Cámara de aire no ventilada (${thickMm} mm), R = ${airR.toFixed(2)} [m²K/W]`);
-        secALayers.push({
-          id: layer.id,
-          label: `${code} · ${layer.name} (cavidad)`,
-          thicknessMm: thickMm,
-          lambdaOrR: `R ${airR.toFixed(2)}`,
-          rValue: airR,
-          vaporMu: null,
-          sdM: 0.01,
-        });
-      }
-
-      const studLambda =
-        layer.lambdaWmK && layer.lambdaWmK > 0
-          ? layer.lambdaWmK
-          : layer.hatch === 'steel_stud'
-          ? 50
-          : 0.104;
-      const secBR = thickM > 0 && studLambda > 0 ? thickM / studLambda : 0;
-      secBLayers.push({
-        id: `${layer.id}-stud-b`,
-        label: `${code} · ${layer.name}`,
-        thicknessMm: thickMm,
-        lambdaOrR: `λ ${studLambda}`,
-        rValue: secBR,
-        vaporMu: layer.vaporMu ?? null,
-        sdM: getLayerSdM(layer),
-      });
-      const rEq =
-        secAR > 0 && secBR > 0
-          ? 1 / (fr.fA / secAR + fr.fB / secBR)
-          : fr.fA * secAR + fr.fB * secBR;
-
-      sumRA += secAR;
-      sumRB += secBR;
-      sumREq += rEq;
-
-      breakdownRows.push({
-        id: layer.id,
-        layerLabel,
-        thicknessMm: thickMm,
-        thicknessM: thickM,
-        isHeterogeneous: true,
-        secADescription: secAParts.join(' + '),
-        secBDescription: `${layer.name}, λ = ${studLambda} [W/mK]${fmtMuTag(layer.vaporMu)}`,
-        rA: secAR,
-        rB: secBR,
-        rEq,
-      });
-      return;
-    }
-
-    if (isCavity) {
-      // Pure air cavity (homogeneous)
-      const children = layer.children ?? [];
-      if (children.length > 0) {
-        let usedMm = 0;
-        let airLayerR = 0;
-        const parts: string[] = [];
-        for (const child of children) {
-          const childThick = Math.max(0, child.thicknessMm);
-          usedMm += childThick;
-          let childR = 0;
-          if (child.lambdaWmK && child.lambdaWmK > 0 && childThick > 0) {
-            childR = childThick / 1000 / child.lambdaWmK;
-            parts.push(`${child.name}, λ = ${child.lambdaWmK} [W/mK]${fmtMuTag(child.vaporMu)}`);
-          } else if (child.thermalR !== undefined && child.thermalR !== null) {
-            childR = Math.max(0, child.thermalR);
-            parts.push(`${child.name}, R = ${childR.toFixed(2)} [m²K/W]${fmtMuTag(child.vaporMu)}`);
-          }
-          airLayerR += childR;
-          const entry: FlatCalcLayer = {
-            id: child.id,
-            label: `${code} ↳ ${child.name}`,
-            thicknessMm: childThick,
-            lambdaOrR:
-              child.lambdaWmK && child.lambdaWmK > 0
-                ? `λ ${child.lambdaWmK}`
-                : `R ${(child.thermalR ?? 0).toFixed(2)}`,
-            rValue: childR,
-            vaporMu: child.vaporMu ?? null,
-            sdM: getLayerSdM(child),
-            nested: true,
-          };
-          secALayers.push(entry);
-          secBLayers.push(entry);
-        }
-        const remMm = Math.max(0, thickMm - usedMm);
-        if (remMm >= 5) {
-          const remR = getAirCavityResistance(remMm);
-          airLayerR += remR;
-          parts.push(`Aire residual (${Math.round(remMm)} mm), R = ${remR.toFixed(2)} [m²K/W]`);
-          const remEntry: FlatCalcLayer = {
-            id: `${layer.id}-air-rem`,
-            label: `${code} · Aire residual`,
-            thicknessMm: Math.round(remMm * 10) / 10,
-            lambdaOrR: `R ${remR.toFixed(2)}`,
-            rValue: remR,
-            vaporMu: null,
-            sdM: 0.01,
-            nested: true,
-          };
-          secALayers.push(remEntry);
-          secBLayers.push(remEntry);
-        }
-        sumRA += airLayerR;
-        sumRB += airLayerR;
-        sumREq += airLayerR;
-        const desc = parts.join(' + ');
-        breakdownRows.push({
-          id: layer.id,
-          layerLabel,
-          thicknessMm: thickMm,
-          thicknessM: thickM,
-          isHeterogeneous: false,
-          secADescription: desc,
-          secBDescription: desc,
-          rA: airLayerR,
-          rB: airLayerR,
-          rEq: airLayerR,
-        });
-      } else {
-        const airR = getAirCavityResistance(thickMm);
-        const airEntry: FlatCalcLayer = {
+        const airR = getAirCavityResistance(layer.thicknessMm);
+        flatLayers.push({
           id: layer.id,
           label: `${code} · ${layer.name}`,
-          thicknessMm: thickMm,
+          thicknessMm: Math.max(0, layer.thicknessMm),
           lambdaOrR: `R ${airR.toFixed(2)}`,
           rValue: airR,
           vaporMu: null,
-          sdM: layer.vaporSdM ?? 0.01,
-        };
-        secALayers.push(airEntry);
-        secBLayers.push(airEntry);
-        sumRA += airR;
-        sumRB += airR;
-        sumREq += airR;
-        const desc = `${layer.name}, R = ${airR.toFixed(2)} [m²K/W]`;
-        breakdownRows.push({
-          id: layer.id,
-          layerLabel,
-          thicknessMm: thickMm,
-          thicknessM: thickM,
-          isHeterogeneous: false,
-          secADescription: desc,
-          secBDescription: desc,
-          rA: airR,
-          rB: airR,
-          rEq: airR,
+          sdM: layer.hatch === 'air' ? layer.vaporSdM ?? 0.01 : 0.01,
         });
       }
       return;
@@ -612,80 +346,26 @@ export function computeHygrothermalAnalysis(
 
     let rVal = 0;
     let lambdaOrR = '—';
-    let desc = layer.name;
-    if (layer.lambdaWmK && layer.lambdaWmK > 0 && thickMm > 0) {
-      rVal = thickM / layer.lambdaWmK;
+    if (layer.lambdaWmK && layer.lambdaWmK > 0 && layer.thicknessMm > 0) {
+      rVal = layer.thicknessMm / 1000 / layer.lambdaWmK;
       lambdaOrR = `λ ${layer.lambdaWmK}`;
-      desc = `${layer.name}, λ = ${layer.lambdaWmK} [W/mK]${fmtMuTag(layer.vaporMu)}`;
     } else if (layer.thermalR !== undefined && layer.thermalR !== null) {
       rVal = Math.max(0, layer.thermalR);
       lambdaOrR = `R ${rVal.toFixed(2)}`;
-      desc = `${layer.name}, R = ${rVal.toFixed(2)} [m²K/W]${fmtMuTag(layer.vaporMu)}`;
-    } else {
-      desc = `${layer.name}${fmtMuTag(layer.vaporMu)}`;
     }
-    const flatEntry: FlatCalcLayer = {
+    flatLayers.push({
       id: layer.id,
       label: `${code} · ${layer.name}`,
-      thicknessMm: thickMm,
+      thicknessMm: Math.max(0, layer.thicknessMm),
       lambdaOrR,
       rValue: rVal,
       vaporMu: layer.vaporMu ?? null,
       sdM: getLayerSdM(layer),
-    };
-    secALayers.push(flatEntry);
-    secBLayers.push(flatEntry);
-    sumRA += rVal;
-    sumRB += rVal;
-    sumREq += rVal;
-    breakdownRows.push({
-      id: layer.id,
-      layerLabel,
-      thicknessMm: thickMm,
-      thicknessM: thickM,
-      isHeterogeneous: false,
-      secADescription: desc,
-      secBDescription: desc,
-      rA: rVal,
-      rB: rVal,
-      rEq: rVal,
     });
   });
 
-  // NCh 853 heterogeneous / homogeneous total thermal resistance
-  const rtSectionA = rsi + rse + sumRA;
-  const rtSectionB = rsi + rse + sumRB;
-  const rtUpperLimit =
-    hasFraming && rtSectionA > 0 && rtSectionB > 0
-      ? 1 / (primaryFA / rtSectionA + primaryFB / rtSectionB)
-      : rtSectionA;
-  const rtLowerLimit = rsi + rse + sumREq;
-  const rt = hasFraming ? (rtUpperLimit + rtLowerLimit) / 2 : rtSectionA;
+  const rt = rsi + rse + flatLayers.reduce((s, l) => s + l.rValue, 0);
   const u = rt > 0 ? 1 / rt : 0;
-  const relativeErrorPct =
-    hasFraming && rt > 0 ? (Math.abs(rtUpperLimit - rtLowerLimit) / (2 * rt)) * 100 : 0;
-
-  const thermalBreakdown: ThermalCalculationBreakdown = {
-    isHeterogeneous: hasFraming,
-    hasFraming,
-    framingLayerName,
-    studSpacingCm: primarySpacingCm,
-    studWidthMm: primaryWidthMm,
-    fA: primaryFA,
-    fB: primaryFB,
-    totalThicknessM,
-    rsi,
-    rse,
-    rtSectionA,
-    rtSectionB,
-    rtUpperLimit,
-    rtLowerLimit,
-    rtFinal: rt,
-    uFinal: u,
-    relativeErrorPct,
-    errorValid: relativeErrorPct <= 20,
-    rows: breakdownRows,
-  };
 
   const psatTiPa = saturationVaporPressurePa(tiC);
   const psatTePa = saturationVaporPressurePa(teC);
@@ -694,10 +374,8 @@ export function computeHygrothermalAnalysis(
   const tDewIntC = dewPointFromVaporPa(pviPa);
   const tDewExtC = dewPointFromVaporPa(pvePa);
 
-  const deltaT = tiC - teC;
-  const flatLayers = secALayers;
-
   // Surface condensation check (interior face) — Res. Ex. 1802 §1.1 (φsicr = 100%, moho opcional = 80%)
+  const deltaT = tiC - teC;
   const tsiC = rt > 0 ? tiC - (rsi * deltaT) / rt : tiC;
   const fRsi = Math.abs(deltaT) > 0.01 ? (tsiC - teC) / deltaT : 1;
   const psatTsiPa = saturationVaporPressurePa(tsiC);
@@ -709,8 +387,7 @@ export function computeHygrothermalAnalysis(
   const firstInfIdx = flatLayers.findIndex((l) => l.sdM === 'inf' || l.vaporMu === 'inf');
   const hasInfiniteBarrier = firstInfIdx !== -1;
   const interstitialExempt =
-    flatLayers.length > 0 &&
-    (flatLayers[0].sdM === 'inf' || flatLayers[0].vaporMu === 'inf');
+    flatLayers.length > 0 && (flatLayers[0].sdM === 'inf' || flatLayers[0].vaporMu === 'inf');
 
   const finiteSdTotal = flatLayers.reduce(
     (s, l) => s + (typeof l.sdM === 'number' ? Math.max(0, l.sdM) : 0),
@@ -723,6 +400,7 @@ export function computeHygrothermalAnalysis(
     ? 'inf'
     : Math.round(finiteSdTotal * 1000) / 1000;
 
+  // Build Glaser interfaces from Interior surface (0) through Exterior surface (n)
   const interfaces: GlaserInterface[] = [];
   let cumR = rsi;
   let cumSd = 0;
@@ -742,6 +420,7 @@ export function computeHygrothermalAnalysis(
   // Interface 0: Interior surface (Cara A)
   const t0 = tempAt(cumR);
   const psat0 = saturationVaporPressurePa(t0);
+  const pv0 = pviPa;
   interfaces.push({
     index: 0,
     label: 'Sup. interior',
@@ -749,9 +428,9 @@ export function computeHygrothermalAnalysis(
     cumSdM: 0,
     tempC: t0,
     psatPa: psat0,
-    pvPa: pviPa,
-    condensation: !interstitialExempt && pviPa > psat0 && deltaT > 0,
-    excessPa: Math.max(0, pviPa - psat0),
+    pvPa: pv0,
+    condensation: pv0 > psat0 && deltaT > 0,
+    excessPa: Math.max(0, pv0 - psat0),
   });
 
   const layerRows: HygrothermalLayerRow[] = [];
@@ -827,6 +506,5 @@ export function computeHygrothermalAnalysis(
     exemptCladdingLayers,
     hasInterstitialCondensation: !interstitialExempt && condensingInterfaces.length > 0,
     condensingInterfaces,
-    thermalBreakdown,
   };
 }

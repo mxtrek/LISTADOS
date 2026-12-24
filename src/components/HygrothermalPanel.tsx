@@ -3,8 +3,6 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Droplets,
   Lightbulb,
   MapPin,
@@ -248,29 +246,10 @@ export function HygrothermalPanel({
   const [zoneFilter, setZoneFilter] = useState<'TODAS' | ThermalZoneCode>('TODAS');
   const [isRecOpen, setIsRecOpen] = useState(false);
   const [appliedRecNote, setAppliedRecNote] = useState<string | null>(null);
-  const [showUDetail, setShowUDetail] = useState(false);
   const result = useMemo(
     () => computeHygrothermalAnalysis(spec, climate),
     [spec, climate]
   );
-
-  const handleUpdatePrimaryFraming = (patch: {
-    studSpacingCm?: number;
-    studWidthMm?: number;
-  }) => {
-    if (!onApplySpec || !spec.freeLayers) return;
-    let updated = false;
-    const nextLayers = spec.freeLayers.map((l) => {
-      if (!updated && (l.hatch === 'steel_stud' || l.hatch === 'wood_stud')) {
-        updated = true;
-        return { ...l, ...patch };
-      }
-      return l;
-    });
-    if (updated) {
-      onApplySpec({ ...spec, freeLayers: nextLayers });
-    }
-  };
 
   const locationInfo = findCityOrMacro(climate.cityId);
   const selectedCity = locationInfo.city;
@@ -484,29 +463,14 @@ export function HygrothermalPanel({
           </div>
 
           <div
-            className={`border rounded-md px-3.5 py-2.5 flex flex-col print:px-2.5 print:py-1.5 ${
+            className={`border rounded-md px-3.5 py-2.5 print:px-2.5 print:py-1.5 ${
               failsAnyThermalReq
                 ? 'border-amber-200 bg-amber-50/35'
                 : 'border-slate-200 bg-white print:border-slate-300'
             }`}
           >
-            <div className="flex items-center justify-between gap-1">
-              <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-500 print:text-[9.5px]">
-                Valor U
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowUDetail((prev) => !prev)}
-                className="no-print inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 cursor-pointer whitespace-nowrap shrink-0"
-                aria-expanded={showUDetail}
-              >
-                {showUDetail ? 'Ocultar' : 'Ver desarrollo'}
-                {showUDetail ? (
-                  <ChevronUp className="w-3 h-3" />
-                ) : (
-                  <ChevronDown className="w-3 h-3" />
-                )}
-              </button>
+            <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-500 print:text-[9.5px]">
+              Valor U
             </div>
             <div className="mt-1 flex items-baseline gap-1.5 print:mt-0.5">
               <span className="font-mono text-lg font-semibold text-slate-900 tabular-nums print:text-sm">
@@ -578,296 +542,6 @@ export function HygrothermalPanel({
             </div>
           </div>
         </div>
-
-        {/* Expandable NCh 853 thermal calculation breakdown (sections & area fractions) */}
-        {showUDetail && (() => {
-          const tb = result.thermalBreakdown;
-          const fmtNum = (n: number, dec = 3) => n.toFixed(dec).replace('.', ',');
-          return (
-            <div className="border border-blue-200 rounded-md overflow-hidden bg-white print-avoid-break">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-blue-50/70 border-b border-blue-200">
-                <div className="min-w-0">
-                  <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-900">
-                    Desarrollo del cálculo térmico · NCh 853{' '}
-                    <span className="font-mono text-[10px] font-medium text-blue-800 normal-case">
-                      ({tb.hasFraming ? 'Elemento heterogéneo — método de secciones' : 'Elemento homogéneo'})
-                    </span>
-                  </div>
-                  {tb.hasFraming && tb.studSpacingCm !== null && tb.studWidthMm !== null && (
-                    <div className="text-[10.5px] text-slate-600 mt-0.5 font-mono">
-                      f_B = ancho / separación = {tb.studWidthMm} mm / {tb.studSpacingCm * 10} mm ={' '}
-                      <strong>{(tb.fB * 100).toFixed(1)}%</strong> · f_A = 1 − f_B ={' '}
-                      <strong>{(tb.fA * 100).toFixed(1)}%</strong>
-                    </div>
-                  )}
-                </div>
-
-                {tb.hasFraming && onApplySpec && tb.studSpacingCm !== null && tb.studWidthMm !== null && (
-                  <div className="no-print flex flex-wrap items-center gap-1.5 text-[10px]">
-                    <span className="text-slate-600 font-medium">Separación:</span>
-                    {[40, 60].map((cm) => (
-                      <button
-                        key={cm}
-                        type="button"
-                        onClick={() => handleUpdatePrimaryFraming({ studSpacingCm: cm })}
-                        className={`px-2 py-0.5 font-mono rounded border cursor-pointer ${
-                          tb.studSpacingCm === cm
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-700 border-slate-300 hover:border-slate-500'
-                        }`}
-                      >
-                        {cm} cm
-                      </button>
-                    ))}
-                    <input
-                      type="number"
-                      min={10}
-                      max={200}
-                      step={1}
-                      value={tb.studSpacingCm}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        if (Number.isFinite(v) && v > 0) {
-                          handleUpdatePrimaryFraming({ studSpacingCm: Math.max(10, Math.min(200, v)) });
-                        }
-                      }}
-                      aria-label="Separación entre ejes en cm"
-                      className="w-12 font-mono text-[10px] bg-white border border-slate-300 rounded px-1.5 py-0.5 text-right focus:outline-none focus:border-blue-600"
-                    />
-                    <span className="text-slate-500">cm · ancho</span>
-                    <input
-                      type="number"
-                      min={5}
-                      max={200}
-                      step={1}
-                      value={tb.studWidthMm}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        if (Number.isFinite(v) && v > 0) {
-                          handleUpdatePrimaryFraming({ studWidthMm: Math.max(5, Math.min(200, v)) });
-                        }
-                      }}
-                      aria-label="Ancho de pie derecho o ala en mm"
-                      className="w-12 font-mono text-[10px] bg-white border border-slate-300 rounded px-1.5 py-0.5 text-right focus:outline-none focus:border-blue-600"
-                    />
-                    <span className="text-slate-500">mm</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-[11px] border-collapse">
-                  <thead className="bg-slate-800 text-white">
-                    <tr>
-                      <th className="text-center font-semibold px-2 py-2 border-r border-slate-700 whitespace-nowrap w-[84px]">
-                        Espesor d<br />
-                        <span className="font-mono text-[9.5px] font-normal text-slate-300">[m]</span>
-                      </th>
-                      <th className="text-center font-semibold px-2 py-2 border-r border-slate-700 whitespace-nowrap w-[76px]">
-                        Capa
-                      </th>
-                      {tb.hasFraming ? (
-                        <>
-                          <th className="text-left font-semibold px-2.5 py-2 border-r border-slate-700">
-                            <div>Sección A · Aislación</div>
-                            <div className="font-mono text-[10px] font-normal text-blue-200 mt-0.5">
-                              f = {fmtNum(tb.fA, 3)} ({(tb.fA * 100).toFixed(1)}%)
-                            </div>
-                          </th>
-                          <th className="text-left font-semibold px-2.5 py-2 border-r border-slate-700">
-                            <div>Sección B · Estructura</div>
-                            <div className="font-mono text-[10px] font-normal text-amber-200 mt-0.5">
-                              f = {fmtNum(tb.fB, 3)} ({(tb.fB * 100).toFixed(1)}%)
-                            </div>
-                          </th>
-                        </>
-                      ) : (
-                        <th className="text-left font-semibold px-2.5 py-2 border-r border-slate-700">
-                          <div>Sección única (homogénea)</div>
-                          <div className="font-mono text-[10px] font-normal text-blue-200 mt-0.5">
-                            f = 1,000 (100,0%)
-                          </div>
-                        </th>
-                      )}
-                      <th className="text-right font-semibold px-2.5 py-2 whitespace-nowrap w-[96px]">
-                        RT eq<br />
-                        <span className="font-mono text-[9.5px] font-normal text-slate-300">[m²K/W]</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    <tr className="bg-slate-50/70 text-slate-600">
-                      <td className="px-2 py-1.5 text-center font-mono border-r border-slate-200">—</td>
-                      <td className="px-2 py-1.5 text-center font-semibold border-r border-slate-200">Rsi</td>
-                      {tb.hasFraming ? (
-                        <>
-                          <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial interior (muro)</td>
-                          <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial interior (muro)</td>
-                        </>
-                      ) : (
-                        <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial interior (muro)</td>
-                      )}
-                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-medium">
-                        {fmtNum(tb.rsi, 3)}
-                      </td>
-                    </tr>
-
-                    {tb.rows.map((row) => (
-                      <tr
-                        key={row.id}
-                        className={
-                          row.isExempt
-                            ? 'bg-slate-50/60 text-slate-400 italic'
-                            : row.isHeterogeneous
-                            ? 'bg-amber-50/45'
-                            : 'hover:bg-slate-50/60'
-                        }
-                      >
-                        <td className="px-2 py-1.5 text-center font-mono tabular-nums text-slate-700 border-r border-slate-200 whitespace-nowrap">
-                          {row.thicknessM < 0.001 && row.thicknessM > 0
-                            ? fmtNum(row.thicknessM, 5)
-                            : row.thicknessM < 0.01 && row.thicknessM > 0
-                            ? fmtNum(row.thicknessM, 4)
-                            : fmtNum(row.thicknessM, 3)}
-                        </td>
-                        <td className="px-2 py-1.5 text-center font-semibold text-slate-800 border-r border-slate-200 whitespace-nowrap">
-                          {row.layerLabel}
-                        </td>
-                        {tb.hasFraming ? (
-                          <>
-                            <td className="px-2.5 py-1.5 text-slate-700 border-r border-slate-200 leading-snug">
-                              <div>{row.secADescription}</div>
-                              {row.isHeterogeneous && (
-                                <div className="font-mono text-[10px] text-blue-700 mt-0.5">
-                                  R_A = {fmtNum(row.rA, 3)} m²K/W
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-2.5 py-1.5 text-slate-700 border-r border-slate-200 leading-snug">
-                              <div>{row.secBDescription}</div>
-                              {row.isHeterogeneous && (
-                                <div className="font-mono text-[10px] text-amber-800 mt-0.5">
-                                  R_B = {fmtNum(row.rB, 3)} m²K/W
-                                </div>
-                              )}
-                            </td>
-                          </>
-                        ) : (
-                          <td className="px-2.5 py-1.5 text-slate-700 border-r border-slate-200 leading-snug">
-                            {row.secADescription}
-                          </td>
-                        )}
-                        <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
-                          {row.isExempt ? '—' : fmtNum(row.rEq, 3)}
-                        </td>
-                      </tr>
-                    ))}
-
-                    <tr className="bg-slate-50/70 text-slate-600">
-                      <td className="px-2 py-1.5 text-center font-mono border-r border-slate-200">—</td>
-                      <td className="px-2 py-1.5 text-center font-semibold border-r border-slate-200">Rse</td>
-                      {tb.hasFraming ? (
-                        <>
-                          <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial exterior (muro)</td>
-                          <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial exterior (muro)</td>
-                        </>
-                      ) : (
-                        <td className="px-2.5 py-1.5 border-r border-slate-200">Resistencia superficial exterior (muro)</td>
-                      )}
-                      <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-medium">
-                        {fmtNum(tb.rse, 3)}
-                      </td>
-                    </tr>
-                  </tbody>
-                  <tfoot className="bg-slate-100 border-t-2 border-slate-300 text-slate-900 font-semibold">
-                    <tr>
-                      <td className="px-2 py-2 text-center font-mono text-[10.5px] border-r border-slate-300 whitespace-nowrap">
-                        Σ {fmtNum(tb.totalThicknessM, 4)} m
-                      </td>
-                      <td className="px-2 py-2 text-center text-[10.5px] border-r border-slate-300 whitespace-nowrap">
-                        RT sec.
-                      </td>
-                      {tb.hasFraming ? (
-                        <>
-                          <td className="px-2.5 py-2 font-mono border-r border-slate-300">
-                            RT Sección A = {fmtNum(tb.rtSectionA, 3)} m²K/W
-                          </td>
-                          <td className="px-2.5 py-2 font-mono border-r border-slate-300">
-                            RT Sección B = {fmtNum(tb.rtSectionB, 3)} m²K/W
-                          </td>
-                        </>
-                      ) : (
-                        <td className="px-2.5 py-2 font-mono border-r border-slate-300">
-                          RT = Rsi + ΣR + Rse = {fmtNum(tb.rtSectionA, 3)} m²K/W
-                        </td>
-                      )}
-                      <td className="px-2.5 py-2 text-right font-mono tabular-nums">
-                        {fmtNum(tb.rtLowerLimit, 3)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-
-              {tb.hasFraming && (
-                <div className="px-3.5 py-2.5 border-t border-slate-200 bg-slate-50/70 space-y-2">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                    <div className="bg-white border border-slate-200 rounded px-2.5 py-1.5">
-                      <div className="text-[9.5px] font-semibold uppercase tracking-wide text-slate-500">
-                        RT,sup (paralelo)
-                      </div>
-                      <div className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5">
-                        {fmtNum(tb.rtUpperLimit, 3)} <span className="text-[9.5px] font-normal text-slate-500">m²K/W</span>
-                      </div>
-                    </div>
-                    <div className="bg-white border border-slate-200 rounded px-2.5 py-1.5">
-                      <div className="text-[9.5px] font-semibold uppercase tracking-wide text-slate-500">
-                        RT,inf (serie eq.)
-                      </div>
-                      <div className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5">
-                        {fmtNum(tb.rtLowerLimit, 3)} <span className="text-[9.5px] font-normal text-slate-500">m²K/W</span>
-                      </div>
-                    </div>
-                    <div className="bg-white border border-blue-200 rounded px-2.5 py-1.5">
-                      <div className="text-[9.5px] font-semibold uppercase tracking-wide text-blue-700">
-                        RT final (prom.)
-                      </div>
-                      <div className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5">
-                        {fmtNum(tb.rtFinal, 3)} <span className="text-[9.5px] font-normal text-slate-500">→ U {tb.uFinal.toFixed(2)}</span>
-                      </div>
-                    </div>
-                    <div
-                      className={`border rounded px-2.5 py-1.5 ${
-                        tb.errorValid
-                          ? 'bg-emerald-50/60 border-emerald-200'
-                          : 'bg-amber-50/70 border-amber-300'
-                      }`}
-                    >
-                      <div className="text-[9.5px] font-semibold uppercase tracking-wide text-slate-600">
-                        Error relativo (ε)
-                      </div>
-                      <div
-                        className={`font-mono font-bold tabular-nums mt-0.5 ${
-                          tb.errorValid ? 'text-emerald-700' : 'text-amber-800'
-                        }`}
-                      >
-                        {tb.relativeErrorPct.toFixed(1).replace('.', ',')}%{' '}
-                        <span className="font-sans text-[10px] font-semibold">
-                          {tb.errorValid ? '(≤ 20% OK)' : '(> 20%)'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  {!tb.errorValid && (
-                    <p className="text-[10.5px] text-amber-900 leading-snug">
-                      El error relativo supera el 20% (frecuente en montantes metálicos sin corte de puente térmico). Según el numeral 3 de la Res. Ex. 1802 (NCh 853), se puede aplicar el método detallado (§4.3) o acreditar el valor R100 del aislante.
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })()}
 
         {/* Automatic PPDA Puerto Aysén verification banner (Art. 18, Tabla N° 11) */}
         {ppda && (
