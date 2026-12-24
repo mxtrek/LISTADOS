@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Link2, Share2, X } from 'lucide-react';
 import type { AssemblySpec } from '../types/assembly';
 import { computeTotalThicknessMm } from '../data/catalogOptions';
-import { buildShareUrl, buildShareUrlAsync, copyTextToClipboard } from '../utils/shareLink';
+import { buildShareUrl, copyTextToClipboard } from '../utils/shareLink';
 
 interface ShareDetailModalProps {
   spec: AssemblySpec;
@@ -10,22 +10,10 @@ interface ShareDetailModalProps {
 }
 
 export function ShareDetailModal({ spec, onClose }: ShareDetailModalProps) {
-  const syncFallbackUrl = useMemo(() => buildShareUrl(spec), [spec]);
-  const [shareUrl, setShareUrl] = useState(syncFallbackUrl);
+  const shareUrl = useMemo(() => buildShareUrl(spec), [spec]);
   const totalMm = useMemo(() => computeTotalThicknessMm(spec), [spec]);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    let active = true;
-    setShareUrl(syncFallbackUrl);
-    buildShareUrlAsync(spec).then((compressedUrl) => {
-      if (active) setShareUrl(compressedUrl);
-    });
-    return () => {
-      active = false;
-    };
-  }, [spec, syncFallbackUrl]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -103,7 +91,7 @@ export function ShareDetailModal({ spec, onClose }: ShareDetailModalProps) {
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700"
               >
                 <Link2 className="w-3.5 h-3.5 text-slate-500" />
-                Enlace compacto para compartir
+                Enlace para compartir
               </label>
               <span className="font-mono text-[10px] text-slate-500">
                 {shareUrl.length} caracteres
@@ -149,7 +137,7 @@ export function ShareDetailModal({ spec, onClose }: ShareDetailModalProps) {
             <p className="mt-2.5 text-[11px] text-slate-500 leading-relaxed">
               Toda la configuración de este muro viaja dentro del enlace (fragmento{' '}
               <span className="font-mono text-slate-700">#d=...</span>). Quien lo abra verá el mismo
-              detalle listo para editar, sin necesidad de cuenta ni servidor, ideal para GitHub Pages.
+              detalle listo para editar, sin necesidad de cuenta ni servidor.
             </p>
           </div>
 

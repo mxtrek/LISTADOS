@@ -38,7 +38,7 @@ import { SaveDetailModal } from './components/SaveDetailModal';
 import { PrintTitleModal, buildDefaultWallTitle } from './components/PrintTitleModal';
 import { PrintCatalogSummary } from './components/PrintCatalogSummary';
 import { ShareDetailModal } from './components/ShareDetailModal';
-import { decodeSpecFromHash, decodeSpecFromHashAsync } from './utils/shareLink';
+import { decodeSpecFromHash } from './utils/shareLink';
 import { resolveFreeModeOptions } from './data/hygrothermal';
 
 type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas';
@@ -84,30 +84,16 @@ export default function App() {
   const printFallbackTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    let active = true;
-    const applyHash = async () => {
-      const hash = window.location.hash;
-      if (!hash) return;
-      const decoded = await decodeSpecFromHashAsync(hash);
-      if (!active || !decoded) return;
+    const onHashChange = () => {
+      const decoded = decodeSpecFromHash(window.location.hash);
+      if (!decoded) return;
       setSpec(decoded);
       setSharedBannerName(decoded.name);
       setView('configurador');
     };
-
-    if (!initialSharedSpec && window.location.hash.includes('d=v2.')) {
-      void applyHash();
-    }
-
-    const onHashChange = () => {
-      void applyHash();
-    };
     window.addEventListener('hashchange', onHashChange);
-    return () => {
-      active = false;
-      window.removeEventListener('hashchange', onHashChange);
-    };
-  }, [initialSharedSpec]);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   const clearPrintFallbackTimer = () => {
     if (printFallbackTimerRef.current !== null) {
