@@ -8,7 +8,9 @@ import {
   Database,
   Mail,
   Printer,
+  Share2,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import type {
   AcousticSolution,
@@ -35,6 +37,8 @@ import { NormativeGuide } from './components/NormativeGuide';
 import { SaveDetailModal } from './components/SaveDetailModal';
 import { PrintTitleModal, buildDefaultWallTitle } from './components/PrintTitleModal';
 import { PrintCatalogSummary } from './components/PrintCatalogSummary';
+import { ShareDetailModal } from './components/ShareDetailModal';
+import { decodeSpecFromHash } from './utils/shareLink';
 import { resolveFreeModeOptions } from './data/hygrothermal';
 
 type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas';
@@ -53,15 +57,23 @@ function loadInitialSaved(): SavedAssembly[] {
 }
 
 export default function App() {
+  const initialSharedSpec = useMemo(() => decodeSpecFromHash(window.location.hash), []);
   const [view, setView] = useState<AppView>('configurador');
-  const [spec, setSpec] = useState<AssemblySpec>(() => ({
-    ...PRESET_ASSEMBLIES[0].spec,
-    faceABoards: PRESET_ASSEMBLIES[0].spec.faceABoards.map((b) => ({ ...b })),
-    faceBBoards: PRESET_ASSEMBLIES[0].spec.faceBBoards.map((b) => ({ ...b })),
-  }));
+  const [spec, setSpec] = useState<AssemblySpec>(() => {
+    if (initialSharedSpec) return initialSharedSpec;
+    return {
+      ...PRESET_ASSEMBLIES[0].spec,
+      faceABoards: PRESET_ASSEMBLIES[0].spec.faceABoards.map((b) => ({ ...b })),
+      faceBBoards: PRESET_ASSEMBLIES[0].spec.faceBBoards.map((b) => ({ ...b })),
+    };
+  });
   const [savedItems, setSavedItems] = useState<SavedAssembly[]>(loadInitialSaved);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [shareSpec, setShareSpec] = useState<AssemblySpec | null>(null);
+  const [sharedBannerName, setSharedBannerName] = useState<string | null>(
+    initialSharedSpec ? initialSharedSpec.name : null
+  );
   const [isPrintPreview, setIsPrintPreview] = useState(false);
   const [printBlockedNotice, setPrintBlockedNotice] = useState(false);
   const [printTitle, setPrintTitle] = useState('');
@@ -70,6 +82,18 @@ export default function App() {
   const rightPaneRef = useRef<HTMLElement>(null);
   const defaultDocTitleRef = useRef<string>(document.title || 'Soluciones Constructivas');
   const printFallbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const decoded = decodeSpecFromHash(window.location.hash);
+      if (!decoded) return;
+      setSpec(decoded);
+      setSharedBannerName(decoded.name);
+      setView('configurador');
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   const clearPrintFallbackTimer = () => {
     if (printFallbackTimerRef.current !== null) {
@@ -376,28 +400,39 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right: Primary action */}
-          <button
-            type="button"
-            onClick={() => setIsSaveModalOpen(true)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              justSaved
-                ? 'bg-emerald-600 text-white'
-                : 'bg-blue-700 text-white hover:bg-blue-800'
-            }`}
-          >
-            {justSaved ? (
-              <>
-                <BookmarkCheck className="w-3.5 h-3.5" />
-                Guardado
-              </>
-            ) : (
-              <>
-                <Bookmark className="w-3.5 h-3.5" />
-                Guardar detalle
-              </>
-            )}
-          </button>
+          {/* Right: Share & Save actions */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShareSpec(spec)}
+              title="Generar enlace editable para compartir este detalle"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Compartir</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsSaveModalOpen(true)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                justSaved
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-blue-700 text-white hover:bg-blue-800'
+              }`}
+            >
+              {justSaved ? (
+                <>
+                  <BookmarkCheck className="w-3.5 h-3.5" />
+                  Guardado
+                </>
+              ) : (
+                <>
+                  <Bookmark className="w-3.5 h-3.5" />
+                  Guardar detalle
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -421,6 +456,22 @@ export default function App() {
                 isPrintPreview ? 'hidden' : ''
               }`}
             >
+              {sharedBannerName && (
+                <div className="flex items-start justify-between gap-2 bg-blue-50 border border-blue-200 text-blue-900 rounded-md px-3 py-2 text-[11px] leading-snug">
+                  <div className="min-w-0">
+                    <span className="font-semibold">Detalle compartido cargado:</span>{' '}
+                    <span className="break-words">{sharedBannerName}</span>. Puedes editarlo y guardar tu propia copia.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSharedBannerName(null)}
+                    aria-label="Cerrar aviso"
+                    className="p-0.5 text-blue-500 hover:text-blue-800 rounded shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
               <AssemblyForm spec={spec} onChange={setSpec} />
 
               <footer className="bg-white border border-slate-200 rounded-md p-3.5 flex items-start gap-3">
@@ -644,6 +695,7 @@ export default function App() {
           <SavedAssemblies
             items={savedItems}
             onLoad={handleLoadSaved}
+            onShare={(saved) => setShareSpec(saved)}
             onDuplicate={handleDuplicateSaved}
             onDelete={handleDeleteSaved}
             onImport={handleImportSaved}
@@ -670,6 +722,13 @@ export default function App() {
           initialTitle={printTitle}
           onCancel={() => setIsPrintModalOpen(false)}
           onConfirm={handleConfirmPrint}
+        />
+      )}
+
+      {shareSpec && (
+        <ShareDetailModal
+          spec={shareSpec}
+          onClose={() => setShareSpec(null)}
         />
       )}
     </div>

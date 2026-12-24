@@ -4,6 +4,7 @@ import {
   Copy,
   Download,
   FolderOpen,
+  Share2,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ import {
 interface SavedAssembliesProps {
   items: SavedAssembly[];
   onLoad: (spec: AssemblySpec) => void;
+  onShare?: (spec: AssemblySpec) => void;
   onDuplicate: (spec: AssemblySpec) => void;
   onDelete: (id: string) => void;
   onImport: (imported: SavedAssembly[]) => void;
@@ -108,6 +110,7 @@ function normalizeImportedEntry(raw: unknown, idx: number): SavedAssembly | null
 export function SavedAssemblies({
   items,
   onLoad,
+  onShare,
   onDuplicate,
   onDelete,
   onImport,
@@ -397,6 +400,17 @@ export function SavedAssemblies({
                   <FolderOpen className="w-3.5 h-3.5" />
                   Cargar
                 </button>
+                {onShare && (
+                  <button
+                    type="button"
+                    onClick={() => onShare(spec)}
+                    title="Generar enlace editable para compartir"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    Compartir
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleExportOne(entry)}
