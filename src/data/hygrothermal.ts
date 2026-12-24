@@ -144,6 +144,7 @@ export interface HygrothermalResult {
   };
   interfaces: GlaserInterface[];
   layers: HygrothermalLayerRow[];
+  exemptCladdingLayers: { id: string; label: string; thicknessMm: number }[];
   hasInterstitialCondensation: boolean;
   condensingInterfaces: GlaserInterface[];
 }
@@ -175,10 +176,19 @@ export function computeHygrothermalAnalysis(
   const hrePct = Math.max(0, Math.min(100, Number.isFinite(climate.hrePct) ? climate.hrePct : 92));
 
   const flatLayers: FlatCalcLayer[] = [];
+  const exemptCladdingLayers: { id: string; label: string; thicknessMm: number }[] = [];
   const freeLayers = spec.freeLayers ?? [];
 
   freeLayers.forEach((layer, idx) => {
     const code = `C${idx + 1}`;
+    if (layer.hygroExempt || layer.hatch === 'quadro_40x25') {
+      exemptCladdingLayers.push({
+        id: layer.id,
+        label: `${code} · ${layer.name}`,
+        thicknessMm: Math.max(0, layer.thicknessMm),
+      });
+      return;
+    }
     const isCavity =
       layer.hatch === 'steel_stud' || layer.hatch === 'wood_stud' || layer.hatch === 'air';
 
@@ -401,6 +411,7 @@ export function computeHygrothermalAnalysis(
     },
     interfaces,
     layers: layerRows,
+    exemptCladdingLayers,
     hasInterstitialCondensation: !interstitialExempt && condensingInterfaces.length > 0,
     condensingInterfaces,
   };

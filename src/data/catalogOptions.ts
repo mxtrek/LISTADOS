@@ -373,6 +373,7 @@ export const FREE_LAYER_HATCH_OPTIONS: FreeLayerHatchOption[] = [
   { value: 'wood_stud', label: 'Estructura madera + cavidad', defaultName: 'Pie derecho madera', defaultThicknessMm: 90, lambdaWmK: 0.13, stroke: '#92400e', typicalThicknessesMm: [45, 65, 70, 90, 94, 114, 140] },
   { value: 'air', label: 'Cámara de aire', defaultName: 'Cámara de aire', defaultThicknessMm: 20, lambdaWmK: null, stroke: '#94a3b8' },
   { value: 'metal', label: 'Metal / Acero / Plancha', defaultName: 'Plancha metálica', defaultThicknessMm: 2, lambdaWmK: 50, stroke: '#334155' },
+  { value: 'quadro_40x25', label: 'QUADRO 40X25 POL FOIL (acero grecado)', defaultName: 'QUADRO 40X25 POL FOIL', defaultThicknessMm: 25, lambdaWmK: null, stroke: '#334155', typicalThicknessesMm: [25] },
 ];
 
 export const FREE_LAYER_HATCH_MAP: Record<FreeLayerHatch, FreeLayerHatchOption> =

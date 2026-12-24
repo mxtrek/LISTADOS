@@ -30,6 +30,8 @@ export interface DitecMaterialEntry {
   vaporSdM?: number | null;
   /** Material density [kg/m³] (informational) */
   densityLabel?: string;
+  /** Exempt from hygrothermal & condensation calculation per Res. Ex. 1802 §1.3 */
+  hygroExempt?: boolean;
   note?: string;
 }
 
@@ -841,6 +843,21 @@ export const FREE_MATERIALS_LIBRARY: DitecMaterialEntry[] = [
     vaporMu: 1,
     note: 'Ficha técnica (planilla DITEC)',
   },
+  {
+    id: 'usr-quadro-40x25-pol-foil',
+    label: 'QUADRO 40X25 POL FOIL (acero prepintado · exento §1.3)',
+    defaultName: 'QUADRO 40X25 POL FOIL',
+    group: 'Biblioteca de usuario',
+    hatch: 'quadro_40x25',
+    defaultThicknessMm: 25,
+    typicalThicknessesMm: [25],
+    lambdaWmK: null,
+    thermalR: null,
+    vaporMu: null,
+    vaporSdM: null,
+    hygroExempt: true,
+    note: 'Revestimiento acero con cámaras de aire · Exento según 1.3 Res. Ex. 1802 (2025)',
+  },
 
   // ISO 10456 — Tabla 3 (valores térmicos y difusión de vapor de diseño)
   { id: 'iso3-asfalto', label: 'Asfalto (2100 kg/m³)', defaultName: 'Asfalto', group: 'ISO 10456 — Tabla 3', hatch: 'cement', defaultThicknessMm: 20, typicalThicknessesMm: [10, 15, 20, 30, 50], lambdaWmK: 0.7, vaporMu: 50000, vaporMuWet: 50000 },
@@ -1013,6 +1030,7 @@ export function getDefaultMaterialForHatch(hatch: FreeLayerHatch): DitecMaterial
     wood_stud: 'struct-wood-stud',
     air: 'air-unventilated',
     metal: 'iso3-acero',
+    quadro_40x25: 'usr-quadro-40x25-pol-foil',
   };
   return FREE_MATERIAL_MAP[map[hatch]] ?? FREE_MATERIAL_MAP['ditec-60-yc-st'];
 }
@@ -1041,6 +1059,7 @@ export function applyMaterialToLayer(
     vaporMu: material.vaporMu ?? null,
     vaporMuWet: material.vaporMuWet ?? null,
     vaporSdM: material.vaporSdM ?? null,
+    hygroExempt: material.hygroExempt ?? false,
     ...(isCav ? {} : { allowCavity: false, children: [] }),
   };
 }

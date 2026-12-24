@@ -106,6 +106,7 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
     const safeMm = Math.max(0, Number(mm) || 0);
     if (safeMm === 0) return 0;
     if (hatch === 'metal') return Math.max(6, Math.min(48, safeMm * 2.2));
+    if (hatch === 'quadro_40x25') return Math.max(18, Math.min(44, safeMm * 1.15));
     return Math.max(12, Math.min(180, safeMm * 1.15));
   };
   const freeWidths = freeLayers.map((l) => freeLayerVisualWidth(l.thicknessMm, l.hatch));
@@ -2015,6 +2016,109 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
                         );
                       }
 
+                      if (layer.hatch === 'quadro_40x25') {
+                        const protrudeLeft = idx === 0 && freeLayers.length > 1;
+                        const inset = 1.6;
+                        const baseX = protrudeLeft ? x + w - inset : x + inset;
+                        const tipX = protrudeLeft ? x + inset : x + w - inset;
+                        const dir = protrudeLeft ? -1 : 1;
+                        const ribW = Math.max(18, Math.min(40, w * (40 / 25) * 0.72));
+                        const valleyW = ribW;
+                        const pitch = ribW + valleyW;
+                        const r = Math.min(2, w * 0.08, ribW * 0.12);
+
+                        // Center vertically around wall midpoint so break lines cut cleanly
+                        const midY = wallTopY + wallHeight / 2;
+                        const firstStart = midY - Math.ceil((midY - (coreY - pitch)) / pitch) * pitch - ribW / 2;
+
+                        const segs: string[] = [`M ${baseX.toFixed(1)} ${(firstStart - pitch).toFixed(1)}`];
+                        const cavityRects: { rx: number; ry: number; rw: number; rh: number }[] = [];
+
+                        for (let y0 = firstStart; y0 < coreY + coreH + pitch; y0 += pitch) {
+                          const yRise = y0;
+                          const yFall = y0 + ribW;
+                          if (yFall < coreY - 6 || yRise > coreY + coreH + 6) continue;
+
+                          // Straight valley leading to rib rise
+                          segs.push(`L ${baseX.toFixed(1)} ${(yRise - r).toFixed(1)}`);
+                          // Smooth bend outward
+                          segs.push(
+                            `Q ${baseX.toFixed(1)} ${yRise.toFixed(1)} ${(baseX + dir * r).toFixed(1)} ${yRise.toFixed(1)}`
+                          );
+                          // Horizontal rise to crest
+                          segs.push(`L ${(tipX - dir * r).toFixed(1)} ${yRise.toFixed(1)}`);
+                          // Smooth bend onto crest
+                          segs.push(
+                            `Q ${tipX.toFixed(1)} ${yRise.toFixed(1)} ${tipX.toFixed(1)} ${(yRise + r).toFixed(1)}`
+                          );
+                          // Vertical crest face
+                          segs.push(`L ${tipX.toFixed(1)} ${(yFall - r).toFixed(1)}`);
+                          // Smooth bend inward
+                          segs.push(
+                            `Q ${tipX.toFixed(1)} ${yFall.toFixed(1)} ${(tipX - dir * r).toFixed(1)} ${yFall.toFixed(1)}`
+                          );
+                          // Horizontal return to base
+                          segs.push(`L ${(baseX + dir * r).toFixed(1)} ${yFall.toFixed(1)}`);
+                          // Smooth bend back to valley
+                          segs.push(
+                            `Q ${baseX.toFixed(1)} ${yFall.toFixed(1)} ${baseX.toFixed(1)} ${(yFall + r).toFixed(1)}`
+                          );
+
+                          cavityRects.push({
+                            rx: Math.min(baseX, tipX),
+                            ry: yRise,
+                            rw: Math.abs(tipX - baseX),
+                            rh: ribW,
+                          });
+                        }
+                        segs.push(`L ${baseX.toFixed(1)} ${(coreY + coreH + 4).toFixed(1)}`);
+                        const pathD = segs.join(' ');
+
+                        return (
+                          <g key={layer.id}>
+                            {/* Subtle air-chamber backdrop inside each rectangular rib */}
+                            {cavityRects.map((c, ci) => (
+                              <rect
+                                key={ci}
+                                x={c.rx}
+                                y={c.ry}
+                                width={c.rw}
+                                height={c.rh}
+                                fill="#f1f5f9"
+                                fillOpacity={0.75}
+                              />
+                            ))}
+                            {/* Clean white backing to keep steel sheet sharp over adjacent layers */}
+                            <path
+                              d={pathD}
+                              fill="none"
+                              stroke="#ffffff"
+                              strokeWidth={3.4}
+                              strokeLinejoin="round"
+                              strokeLinecap="round"
+                            />
+                            {/* Prepainted steel profile contour (QUADRO 40x25) */}
+                            <path
+                              d={pathD}
+                              fill="none"
+                              stroke="#1e293b"
+                              strokeWidth={2.0}
+                              strokeLinejoin="round"
+                              strokeLinecap="round"
+                            />
+                            {/* Fine metallic sheen highlight */}
+                            <path
+                              d={pathD}
+                              fill="none"
+                              stroke="#94a3b8"
+                              strokeWidth={0.65}
+                              strokeLinejoin="round"
+                              strokeLinecap="round"
+                            />
+                          </g>
+                        );
+                      }
+
                       const hatchFillMap: Record<string, string> = {
                         gypsum: 'url(#hatch-gypsum)',
                         gypsum_rf: 'url(#hatch-gypsum-rf)',
@@ -2083,6 +2187,23 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
                   } else if (layer.hatch === 'air') {
                     mainAnchorX = kids.length > 0 ? lx + Math.max(w - 1, w * 0.5) : centerLayerX;
                     mainAnchorY = kids.length > 0 ? wallTopY + 30 : wallTopY + 18;
+                  } else if (layer.hatch === 'quadro_40x25') {
+                    const protrudeLeft = idx === 0 && freeLayers.length > 1;
+                    const inset = 1.6;
+                    mainAnchorX = protrudeLeft ? lx + inset : lx + w - inset;
+                    const ribW = Math.max(18, Math.min(40, w * (40 / 25) * 0.72));
+                    const pitch = ribW * 2;
+                    const midY = wallTopY + wallHeight / 2;
+                    const firstStart = midY - Math.ceil((midY - (coreY - pitch)) / pitch) * pitch - ribW / 2;
+                    let crestY = wallTopY + 24;
+                    for (let y0 = firstStart; y0 < wallBottomY; y0 += pitch) {
+                      const yc = y0 + ribW / 2;
+                      if (yc >= wallTopY + 12 && yc <= wallBottomY - 12) {
+                        crestY = yc;
+                        break;
+                      }
+                    }
+                    mainAnchorY = crestY;
                   }
 
                   callouts.push({

@@ -202,15 +202,22 @@ export function SaveDetailModal({
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {(spec.freeLayers ?? []).flatMap((layer, idx) => {
-                            const mainSd = getLayerSdM(layer);
-                            const mainProp =
-                              layer.lambdaWmK && layer.lambdaWmK > 0
-                                ? `λ ${layer.lambdaWmK}`
-                                : layer.thermalR !== undefined && layer.thermalR !== null
-                                ? `R ${layer.thermalR.toFixed(2)}`
-                                : '—';
+                            const isExempt = Boolean(
+                              layer.hygroExempt || layer.hatch === 'quadro_40x25'
+                            );
+                            const mainSd = isExempt ? null : getLayerSdM(layer);
+                            const mainProp = isExempt
+                              ? 'Exento §1.3'
+                              : layer.lambdaWmK && layer.lambdaWmK > 0
+                              ? `λ ${layer.lambdaWmK}`
+                              : layer.thermalR !== undefined && layer.thermalR !== null
+                              ? `R ${layer.thermalR.toFixed(2)}`
+                              : '—';
                             const rows = [
-                              <tr key={layer.id} className="hover:bg-slate-50/70">
+                              <tr
+                                key={layer.id}
+                                className={isExempt ? 'bg-slate-50/70 text-slate-500 italic' : 'hover:bg-slate-50/70'}
+                              >
                                 <td className="px-2.5 py-1.5 font-medium text-slate-800">
                                   <span className="font-mono text-slate-400 mr-1.5">
                                     C{idx + 1}
@@ -220,14 +227,14 @@ export function SaveDetailModal({
                                 <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-700">
                                   {layer.thicknessMm}
                                 </td>
-                                <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-600">
+                                <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-600 not-italic">
                                   {mainProp}
                                 </td>
                                 <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-600">
-                                  {formatVaporMu(layer.vaporMu ?? null)}
+                                  {isExempt ? '—' : formatVaporMu(layer.vaporMu ?? null)}
                                 </td>
                                 <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-slate-700">
-                                  {formatSdM(mainSd)}
+                                  {isExempt ? '—' : formatSdM(mainSd)}
                                 </td>
                               </tr>,
                             ];

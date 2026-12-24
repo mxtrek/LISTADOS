@@ -511,106 +511,135 @@ export function HygrothermalPanel({ spec, onClimateChange }: HygrothermalPanelPr
         />
 
         {/* Per-layer calculation table */}
-        {result.layers.length > 0 && (
-          <div className="overflow-x-auto border border-slate-200 rounded">
-            <table className="w-full text-[11px]">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                <tr>
-                  <th className="text-left font-semibold px-2.5 py-1.5 whitespace-nowrap">Capa</th>
-                  <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">e (mm)</th>
-                  <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">λ / R</th>
-                  <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">R (m²K/W)</th>
-                  <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">μ [-]</th>
-                  <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">Sd (m)</th>
-                  <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">T (°C)</th>
-                  <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">Psat (Pa)</th>
-                  <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">Pv (Pa)</th>
-                  <th className="text-center font-semibold px-2.5 py-1.5 whitespace-nowrap">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                <tr className="bg-slate-50/50 text-slate-600">
-                  <td className="px-2.5 py-1.5 font-medium">Sup. interior (Cara A)</td>
-                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">—</td>
-                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">Rsi</td>
-                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">
-                    {result.rsi.toFixed(2)}
-                  </td>
-                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">—</td>
-                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">—</td>
-                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">
-                    {result.surface.tsiC.toFixed(1)}
-                  </td>
-                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">
-                    {Math.round(result.surface.psatTsiPa)}
-                  </td>
-                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">
-                    {Math.round(result.pviPa)}
-                  </td>
-                  <td className="px-2.5 py-1.5 text-center font-semibold">
-                    {result.surface.hasCondensation ? (
-                      <span className="text-red-700">Condensa</span>
-                    ) : result.surface.hasMoldRisk ? (
-                      <span className="text-amber-700">Moho</span>
-                    ) : (
-                      <span className="text-emerald-700">OK</span>
-                    )}
-                  </td>
-                </tr>
-
-                {result.layers.map((row) => (
-                  <tr
-                    key={row.id}
-                    className={
-                      row.condensation
-                        ? 'bg-red-50/60'
-                        : row.nested
-                        ? 'bg-amber-50/40'
-                        : 'hover:bg-slate-50/70'
-                    }
-                  >
-                    <td className="px-2.5 py-1.5 font-medium text-slate-800">{row.label}</td>
-                    <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-700">
-                      {row.thicknessMm}
+        {(result.layers.length > 0 || result.exemptCladdingLayers.length > 0) && (
+          <div className="space-y-1.5">
+            <div className="overflow-x-auto border border-slate-200 rounded">
+              <table className="w-full text-[11px]">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="text-left font-semibold px-2.5 py-1.5 whitespace-nowrap">Capa</th>
+                    <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">e (mm)</th>
+                    <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">λ / R</th>
+                    <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">R (m²K/W)</th>
+                    <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">μ [-]</th>
+                    <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">Sd (m)</th>
+                    <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">T (°C)</th>
+                    <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">Psat (Pa)</th>
+                    <th className="text-right font-semibold px-2 py-1.5 whitespace-nowrap">Pv (Pa)</th>
+                    <th className="text-center font-semibold px-2.5 py-1.5 whitespace-nowrap">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  <tr className="bg-slate-50/50 text-slate-600">
+                    <td className="px-2.5 py-1.5 font-medium">Sup. interior (Cara A)</td>
+                    <td className="px-2 py-1.5 text-right font-mono tabular-nums">—</td>
+                    <td className="px-2 py-1.5 text-right font-mono tabular-nums">Rsi</td>
+                    <td className="px-2 py-1.5 text-right font-mono tabular-nums">
+                      {result.rsi.toFixed(2)}
                     </td>
-                    <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-600">
-                      {row.lambdaOrR}
+                    <td className="px-2 py-1.5 text-right font-mono tabular-nums">—</td>
+                    <td className="px-2 py-1.5 text-right font-mono tabular-nums">—</td>
+                    <td className="px-2 py-1.5 text-right font-mono tabular-nums">
+                      {result.surface.tsiC.toFixed(1)}
                     </td>
-                    <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-700">
-                      {row.rValue.toFixed(3)}
+                    <td className="px-2 py-1.5 text-right font-mono tabular-nums">
+                      {Math.round(result.surface.psatTsiPa)}
                     </td>
-                    <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-600">
-                      {formatVaporMu(row.vaporMu)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-700">
-                      {formatSdM(row.sdM)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-700">
-                      {row.tempOutC.toFixed(1)}
-                    </td>
-                    <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-700">
-                      {Math.round(row.psatOutPa)}
-                    </td>
-                    <td
-                      className={`px-2 py-1.5 text-right font-mono tabular-nums ${
-                        row.condensation ? 'font-bold text-red-700' : 'text-slate-700'
-                      }`}
-                    >
-                      {Math.round(row.pvOutPa)}
+                    <td className="px-2 py-1.5 text-right font-mono tabular-nums">
+                      {Math.round(result.pviPa)}
                     </td>
                     <td className="px-2.5 py-1.5 text-center font-semibold">
-                      {result.interstitialExempt ? (
-                        <span className="text-slate-500">Exento</span>
-                      ) : row.condensation ? (
+                      {result.surface.hasCondensation ? (
                         <span className="text-red-700">Condensa</span>
+                      ) : result.surface.hasMoldRisk ? (
+                        <span className="text-amber-700">Moho</span>
                       ) : (
                         <span className="text-emerald-700">OK</span>
                       )}
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+
+                  {result.layers.map((row) => (
+                    <tr
+                      key={row.id}
+                      className={
+                        row.condensation
+                          ? 'bg-red-50/60'
+                          : row.nested
+                          ? 'bg-amber-50/40'
+                          : 'hover:bg-slate-50/70'
+                      }
+                    >
+                      <td className="px-2.5 py-1.5 font-medium text-slate-800">{row.label}</td>
+                      <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-700">
+                        {row.thicknessMm}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-600">
+                        {row.lambdaOrR}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-700">
+                        {row.rValue.toFixed(3)}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-600">
+                        {formatVaporMu(row.vaporMu)}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-700">
+                        {formatSdM(row.sdM)}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-700">
+                        {row.tempOutC.toFixed(1)}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono tabular-nums text-slate-700">
+                        {Math.round(row.psatOutPa)}
+                      </td>
+                      <td
+                        className={`px-2 py-1.5 text-right font-mono tabular-nums ${
+                          row.condensation ? 'font-bold text-red-700' : 'text-slate-700'
+                        }`}
+                      >
+                        {Math.round(row.pvOutPa)}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-center font-semibold">
+                        {result.interstitialExempt ? (
+                          <span className="text-slate-500">Exento</span>
+                        ) : row.condensation ? (
+                          <span className="text-red-700">Condensa</span>
+                        ) : (
+                          <span className="text-emerald-700">OK</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+
+                  {result.exemptCladdingLayers.map((ex) => (
+                    <tr
+                      key={ex.id}
+                      className="bg-slate-50/70 text-slate-500 italic"
+                      title="Revestimiento exterior con cámaras de aire excluido del cálculo según numeral 1.3 de la Res. Ex. N° 1.802 (V. y U.) de 2025"
+                    >
+                      <td className="px-2.5 py-1.5 font-medium text-slate-600">{ex.label}</td>
+                      <td className="px-2 py-1.5 text-right font-mono tabular-nums">{ex.thicknessMm}</td>
+                      <td className="px-2 py-1.5 text-right font-mono">—</td>
+                      <td className="px-2 py-1.5 text-right font-mono">—</td>
+                      <td className="px-2 py-1.5 text-right font-mono">—</td>
+                      <td className="px-2 py-1.5 text-right font-mono">—</td>
+                      <td className="px-2 py-1.5 text-right font-mono">—</td>
+                      <td className="px-2 py-1.5 text-right font-mono">—</td>
+                      <td className="px-2 py-1.5 text-right font-mono">—</td>
+                      <td className="px-2.5 py-1.5 text-center not-italic font-semibold text-slate-500 whitespace-nowrap">
+                        Exento §1.3
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {result.exemptCladdingLayers.length > 0 && (
+              <p className="text-[11px] text-slate-500 px-0.5">
+                Revestimiento exterior con cámaras de aire excluido del cálculo térmico y de condensación según numeral 1.3 de la Res. Ex. N° 1.802 (V. y U.) de 2025.
+              </p>
+            )}
           </div>
         )}
       </div>

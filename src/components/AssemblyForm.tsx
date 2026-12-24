@@ -656,9 +656,12 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                 const mat = resolveLayerMaterial(layer);
                 const isCavity = isCavityHatch(layer.hatch);
                 const isAirLayer = layer.hatch === 'air';
-                const usesDirectR = !isAirLayer && mat?.thermalR !== undefined && mat?.thermalR !== null && layer.lambdaWmK === null;
-                const usesDirectSd = mat?.vaporSdM !== undefined && mat?.vaporSdM !== null;
-                const layerSd = getLayerSdM(layer);
+                const isHygroExempt = Boolean(
+                  layer.hygroExempt || mat?.hygroExempt || layer.hatch === 'quadro_40x25'
+                );
+                const usesDirectR = !isHygroExempt && !isAirLayer && mat?.thermalR !== undefined && mat?.thermalR !== null && layer.lambdaWmK === null;
+                const usesDirectSd = !isHygroExempt && mat?.vaporSdM !== undefined && mat?.vaporSdM !== null;
+                const layerSd = isHygroExempt ? null : getLayerSdM(layer);
                 const airR = isAirLayer ? getAirCavityResistance(layer.thicknessMm) : null;
                 const cavityChildren = layer.children ?? [];
                 const usedMm = getCavityUsedMm(layer);
@@ -823,16 +826,25 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                         <label
                           className="block text-[10px] font-medium text-slate-500 mb-0.5"
                           title={
-                            isAirLayer
+                            isHygroExempt
+                              ? 'Exento de cálculo higrotérmico según 1.3 de la Res. Ex. N° 1.802 (V. y U.) de 2025'
+                              : isAirLayer
                               ? 'Resistencia térmica de cámara de aire según espesor (NCh853)'
                               : usesDirectR
                               ? 'Resistencia térmica R (m²·K/W)'
                               : 'Conductividad térmica λ (W/m·K)'
                           }
                         >
-                          {isAirLayer || usesDirectR ? 'R (m²K/W)' : 'λ (W/mK)'}
+                          {isHygroExempt ? 'λ / R' : isAirLayer || usesDirectR ? 'R (m²K/W)' : 'λ (W/mK)'}
                         </label>
-                        {isAirLayer ? (
+                        {isHygroExempt ? (
+                          <div
+                            title="Revestimiento exterior con cámaras de aire · Exento según 1.3 Res. Ex. 1802 (2025)"
+                            className="w-full font-mono text-[11px] text-slate-500 bg-slate-100 border border-slate-200 rounded px-1.5 py-1"
+                          >
+                            Exento
+                          </div>
+                        ) : isAirLayer ? (
                           <input
                             type="text"
                             readOnly
@@ -879,14 +891,23 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                         <label
                           className="block text-[10px] font-medium text-slate-500 mb-0.5"
                           title={
-                            usesDirectSd
+                            isHygroExempt
+                              ? 'Exento de cálculo higrotérmico según 1.3 de la Res. Ex. N° 1.802 (V. y U.) de 2025'
+                              : usesDirectSd
                               ? 'Espesor de aire equivalente Sd (m)'
                               : 'Factor de resistencia al vapor de agua μ [-]'
                           }
                         >
-                          {usesDirectSd ? 'Sd (m)' : 'μ [-]'}
+                          {isHygroExempt ? 'μ / Sd' : usesDirectSd ? 'Sd (m)' : 'μ [-]'}
                         </label>
-                        {usesDirectSd ? (
+                        {isHygroExempt ? (
+                          <div
+                            title="Revestimiento exterior con cámaras de aire · Exento según 1.3 Res. Ex. 1802 (2025)"
+                            className="w-full font-mono text-[11px] text-slate-500 bg-slate-100 border border-slate-200 rounded px-1.5 py-1"
+                          >
+                            Exento
+                          </div>
+                        ) : usesDirectSd ? (
                           <input
                             type="number"
                             min={0}

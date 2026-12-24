@@ -88,7 +88,8 @@ export type FreeLayerHatch =
   | 'steel_stud'
   | 'wood_stud'
   | 'air'
-  | 'metal';
+  | 'metal'
+  | 'quadro_40x25';
 
 export type VaporValue = number | 'inf' | null;
 
@@ -103,6 +104,7 @@ export interface FreeLayer {
   vaporMu?: VaporValue;
   vaporMuWet?: VaporValue;
   vaporSdM?: number | null;
+  hygroExempt?: boolean;
   allowCavity?: boolean;
   children?: FreeLayer[];
 }
