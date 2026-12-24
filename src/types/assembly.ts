@@ -89,7 +89,8 @@ export type FreeLayerHatch =
   | 'wood_stud'
   | 'air'
   | 'metal'
-  | 'quadro_40x25';
+  | 'quadro_40x25'
+  | 'adhesive';
 
 export type VaporValue = number | 'inf' | null;
 

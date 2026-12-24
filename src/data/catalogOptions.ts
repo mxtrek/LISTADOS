@@ -374,6 +374,7 @@ export const FREE_LAYER_HATCH_OPTIONS: FreeLayerHatchOption[] = [
   { value: 'air', label: 'Cámara de aire', defaultName: 'Cámara de aire', defaultThicknessMm: 20, lambdaWmK: null, stroke: '#94a3b8' },
   { value: 'metal', label: 'Metal / Acero / Plancha', defaultName: 'Plancha metálica', defaultThicknessMm: 2, lambdaWmK: 50, stroke: '#334155' },
   { value: 'quadro_40x25', label: 'QUADRO 40X25 POL FOIL (acero grecado)', defaultName: 'QUADRO 40X25 POL FOIL', defaultThicknessMm: 25, lambdaWmK: null, stroke: '#334155', typicalThicknessesMm: [25] },
+  { value: 'adhesive', label: 'Adhesivo / Mástico', defaultName: 'Adhesivo de poliuretano', defaultThicknessMm: 2, lambdaWmK: 0.05, stroke: '#92400e', typicalThicknessesMm: [1, 2, 3, 5, 10] },
 ];
 
 export const FREE_LAYER_HATCH_MAP: Record<FreeLayerHatch, FreeLayerHatchOption> =

@@ -102,14 +102,19 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
   const isFreeMode = spec.mode === 'libres';
   const isHygrothermalActive = isFreeMode && resolveFreeModeOptions(spec).hygrothermalCalc;
   const freeLayers: FreeLayer[] = isFreeMode ? spec.freeLayers ?? [] : [];
+  const getEffectiveFreeHatch = (layer: FreeLayer): FreeLayerHatch =>
+    layer.materialId === 'iso3-adhesivo-pu' ? 'adhesive' : layer.hatch;
   const freeLayerVisualWidth = (mm: number, hatch: FreeLayerHatch): number => {
     const safeMm = Math.max(0, Number(mm) || 0);
     if (safeMm === 0) return 0;
+    if (hatch === 'adhesive') return Math.max(2.5, Math.min(48, safeMm * 1.15));
     if (hatch === 'metal') return Math.max(6, Math.min(48, safeMm * 2.2));
     if (hatch === 'quadro_40x25') return Math.max(18, Math.min(44, safeMm * 1.15));
     return Math.max(12, Math.min(180, safeMm * 1.15));
   };
-  const freeWidths = freeLayers.map((l) => freeLayerVisualWidth(l.thicknessMm, l.hatch));
+  const freeWidths = freeLayers.map((l) =>
+    freeLayerVisualWidth(l.thicknessMm, getEffectiveFreeHatch(l))
+  );
   const freeTotalPx = freeWidths.reduce((s, w) => s + w, 0);
 
   const faceAWidths = spec.faceABoards.map((b) => boardVisualWidth(b.thicknessMm));
@@ -1367,10 +1372,15 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
               <rect width="14" height="10" fill="#fffbeb" />
               <path d="M0 5 Q3.5 0 7 5 T14 5" fill="none" stroke="#d97706" strokeWidth="0.9" strokeOpacity="0.7" />
             </pattern>
-            <pattern id="hatch-eps" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform={`scale(${insulationHatchScale})`}>
-              <rect width="10" height="10" fill="#f0f9ff" />
-              <circle cx="3" cy="3" r="1.4" fill="none" stroke="#0284c7" strokeWidth="0.6" strokeOpacity="0.7" />
-              <circle cx="7.5" cy="7.5" r="1.4" fill="none" stroke="#0284c7" strokeWidth="0.6" strokeOpacity="0.7" />
+            <pattern id="hatch-eps" width="20" height="20" patternUnits="userSpaceOnUse" patternTransform={`scale(${insulationHatchScale})`}>
+              <rect width="20" height="20" fill="#f0f9ff" />
+              <circle cx="5.5" cy="5.5" r="3.1" fill="none" stroke="#0284c7" strokeWidth="0.8" strokeOpacity="0.8" />
+              <circle cx="15.5" cy="15.5" r="3.1" fill="none" stroke="#0284c7" strokeWidth="0.8" strokeOpacity="0.8" />
+            </pattern>
+            <pattern id="hatch-adhesive" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform={`scale(${boardHatchScale})`}>
+              <rect width="5" height="5" fill="#fde68a" />
+              <line x1="0" y1="0" x2="5" y2="5" stroke="#92400e" strokeWidth="0.7" strokeOpacity="0.7" />
+              <line x1="5" y1="0" x2="0" y2="5" stroke="#92400e" strokeWidth="0.7" strokeOpacity="0.7" />
             </pattern>
             <clipPath id="wall-break-clip">
               <polygon points={formatPts(clipPolygonPts)} />
@@ -2129,10 +2139,12 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
                         ceramic: 'url(#hatch-ceramic)',
                         brick: 'url(#hatch-brick)',
                         eps: 'url(#hatch-eps)',
+                        adhesive: 'url(#hatch-adhesive)',
                         metal: '#cbd5e1',
                       };
-                      const fill = hatchFillMap[layer.hatch] ?? '#e2e8f0';
-                      const stroke = FREE_LAYER_HATCH_MAP[layer.hatch]?.stroke ?? '#475569';
+                      const effectiveHatch = getEffectiveFreeHatch(layer);
+                      const fill = hatchFillMap[effectiveHatch] ?? '#e2e8f0';
+                      const stroke = FREE_LAYER_HATCH_MAP[effectiveHatch]?.stroke ?? '#475569';
                       return (
                         <rect
                           key={layer.id}
@@ -2142,7 +2154,7 @@ export function SectionDiagram({ spec, onFreeLayersChange }: SectionDiagramProps
                           height={coreH}
                           fill={fill}
                           stroke={stroke}
-                          strokeWidth={1}
+                          strokeWidth={effectiveHatch === 'adhesive' ? 0.8 : 1}
                         />
                       );
                     });

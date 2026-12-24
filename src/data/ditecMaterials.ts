@@ -887,7 +887,7 @@ export const FREE_MATERIALS_LIBRARY: DitecMaterialEntry[] = [
     label: 'Adhesivo de poliuretano (variable)',
     defaultName: 'Adhesivo de poliuretano',
     group: 'ISO 10456 — Tabla 3',
-    hatch: 'eps',
+    hatch: 'adhesive',
     defaultThicknessMm: 2,
     typicalThicknessesMm: [1, 2, 3, 5, 10],
     lambdaWmK: 0.05,
@@ -1031,6 +1031,7 @@ export function getDefaultMaterialForHatch(hatch: FreeLayerHatch): DitecMaterial
     air: 'air-unventilated',
     metal: 'iso3-acero',
     quadro_40x25: 'usr-quadro-40x25-pol-foil',
+    adhesive: 'iso3-adhesivo-pu',
   };
   return FREE_MATERIAL_MAP[map[hatch]] ?? FREE_MATERIAL_MAP['ditec-60-yc-st'];
 }
