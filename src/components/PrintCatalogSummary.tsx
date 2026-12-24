@@ -15,6 +15,7 @@ interface PrintCatalogSummaryProps {
   showFire?: boolean;
   showAcoustic?: boolean;
   showThermal?: boolean;
+  alwaysVisible?: boolean;
 }
 
 export function PrintCatalogSummary({
@@ -24,6 +25,7 @@ export function PrintCatalogSummary({
   showFire = true,
   showAcoustic = true,
   showThermal = true,
+  alwaysVisible = false,
 }: PrintCatalogSummaryProps) {
   const topFire = fireResults[0];
   const topAcoustic = acousticResults[0];
@@ -34,7 +36,11 @@ export function PrintCatalogSummary({
     STUD_CONFIG_OPTIONS.find((s) => s.value === spec.studConfig)?.label ?? spec.studConfig;
 
   return (
-    <div className="hidden print:block space-y-2.5 print-avoid-break">
+    <div
+      className={`${
+        alwaysVisible ? 'block' : 'hidden print:block'
+      } space-y-2.5 print-avoid-break`}
+    >
       {spec.mode !== 'libres' && (
         <div className="border border-slate-300 rounded overflow-hidden">
           <div className="bg-slate-100 px-3 py-1.5 border-b border-slate-300 font-display text-xs font-bold uppercase tracking-wider text-slate-800">

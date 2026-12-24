@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
+  ArrowLeft,
   Bookmark,
   BookmarkCheck,
   BookOpen,
   Database,
   Mail,
+  Printer,
   SlidersHorizontal,
 } from 'lucide-react';
 import type {
@@ -60,29 +62,108 @@ export default function App() {
   const [savedItems, setSavedItems] = useState<SavedAssembly[]>(loadInitialSaved);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [isPrintPreview, setIsPrintPreview] = useState(false);
+  const [printBlockedNotice, setPrintBlockedNotice] = useState(false);
   const [printTitle, setPrintTitle] = useState('');
   const [justSaved, setJustSaved] = useState(false);
   const leftPaneRef = useRef<HTMLElement>(null);
   const rightPaneRef = useRef<HTMLElement>(null);
+  const defaultDocTitleRef = useRef<string>(document.title || 'Soluciones Constructivas');
+  const printFallbackTimerRef = useRef<number | null>(null);
+
+  const clearPrintFallbackTimer = () => {
+    if (printFallbackTimerRef.current !== null) {
+      window.clearTimeout(printFallbackTimerRef.current);
+      printFallbackTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearPrintFallbackTimer();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isPrintPreview) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPrintPreview(false);
+        setPrintBlockedNotice(false);
+        document.title = defaultDocTitleRef.current;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPrintPreview]);
 
   const handleOpenPrintModal = () => {
     setPrintTitle(buildDefaultWallTitle(spec));
     setIsPrintModalOpen(true);
   };
 
+  const triggerPrintWithTitle = (cleanTitle: string, openFallbackIfBlocked: boolean) => {
+    clearPrintFallbackTimer();
+    let didBeforePrint = false;
+
+    const onBeforePrint = () => {
+      didBeforePrint = true;
+      clearPrintFallbackTimer();
+    };
+
+    const onAfterPrint = () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      clearPrintFallbackTimer();
+      document.title = defaultDocTitleRef.current;
+    };
+
+    document.title = cleanTitle;
+    window.addEventListener('beforeprint', onBeforePrint, { once: true });
+    window.addEventListener('afterprint', onAfterPrint, { once: true });
+
+    try {
+      window.print();
+    } catch {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      if (openFallbackIfBlocked) {
+        setPrintBlockedNotice(true);
+        setIsPrintPreview(true);
+      }
+      return;
+    }
+
+    if (openFallbackIfBlocked) {
+      printFallbackTimerRef.current = window.setTimeout(() => {
+        printFallbackTimerRef.current = null;
+        if (!didBeforePrint) {
+          window.removeEventListener('beforeprint', onBeforePrint);
+          setPrintBlockedNotice(true);
+          setIsPrintPreview(true);
+        }
+      }, 400);
+    }
+  };
+
   const handleConfirmPrint = (title: string) => {
     const cleanTitle = title.trim() || buildDefaultWallTitle(spec);
-    const prevDocumentTitle = document.title;
     flushSync(() => {
       setPrintTitle(cleanTitle);
       setIsPrintModalOpen(false);
+      setPrintBlockedNotice(false);
     });
-    document.title = cleanTitle;
-    const restoreTitle = () => {
-      document.title = prevDocumentTitle;
-    };
-    window.addEventListener('afterprint', restoreTitle, { once: true });
-    window.print();
+    triggerPrintWithTitle(cleanTitle, true);
+  };
+
+  const handleRetryPrint = () => {
+    const cleanTitle = printTitle.trim() || buildDefaultWallTitle(spec);
+    triggerPrintWithTitle(cleanTitle, false);
+  };
+
+  const handleExitPrintPreview = () => {
+    clearPrintFallbackTimer();
+    setIsPrintPreview(false);
+    setPrintBlockedNotice(false);
+    document.title = defaultDocTitleRef.current;
   };
 
   const scrollPanesToTop = () => {
@@ -246,11 +327,15 @@ export default function App() {
   return (
     <div
       className={`min-h-screen bg-[#f5f6f8] text-slate-900 flex flex-col print:h-auto print:overflow-visible ${
-        view === 'configurador' ? 'lg:h-screen lg:overflow-hidden' : ''
+        view === 'configurador' && !isPrintPreview ? 'lg:h-screen lg:overflow-hidden' : ''
       }`}
     >
       {/* 3-zone top bar */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shrink-0 no-print">
+      <header
+        className={`sticky top-0 z-30 bg-white border-b border-slate-200 shrink-0 no-print ${
+          isPrintPreview ? 'hidden' : ''
+        }`}
+      >
         <div className="max-w-[1440px] mx-auto px-4 lg:px-6 h-14 flex items-center justify-between gap-4">
           {/* Left: Brand */}
           <button
@@ -319,14 +404,22 @@ export default function App() {
       {/* Main content */}
       <main
         className={`flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-4 lg:px-6 print:overflow-visible print:py-0 ${
-          view === 'configurador' ? 'py-5 lg:py-0 lg:overflow-hidden' : 'py-5'
+          view === 'configurador' && !isPrintPreview ? 'py-5 lg:py-0 lg:overflow-hidden' : 'py-5'
         }`}
       >
         {view === 'configurador' && (
-          <div className="grid grid-cols-1 lg:grid-cols-[400px_minmax(0,1fr)] gap-5 lg:h-full print:block print:h-auto">
+          <div
+            className={
+              isPrintPreview
+                ? 'block max-w-[820px] mx-auto space-y-3 print:max-w-none print:space-y-0'
+                : 'grid grid-cols-1 lg:grid-cols-[400px_minmax(0,1fr)] gap-5 lg:h-full print:block print:h-auto'
+            }
+          >
             <aside
               ref={leftPaneRef}
-              className="lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll space-y-3 no-print"
+              className={`lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll space-y-3 no-print ${
+                isPrintPreview ? 'hidden' : ''
+              }`}
             >
               <AssemblyForm spec={spec} onChange={setSpec} />
 
@@ -359,12 +452,54 @@ export default function App() {
                 </div>
               </footer>
             </aside>
+            {isPrintPreview && (
+              <div className="no-print flex flex-wrap items-center justify-between gap-3 bg-amber-50 border border-amber-300 rounded-md px-4 py-2.5 text-xs text-amber-950">
+                <div className="min-w-0 leading-snug">
+                  {printBlockedNotice ? (
+                    <>
+                      <span className="font-semibold">
+                        El navegador bloqueó el cuadro automático de impresión desde esta vista.
+                      </span>{' '}
+                      Presiona <kbd className="px-1.5 py-0.5 font-mono text-[10px] bg-white border border-amber-300 rounded">Ctrl + P</kbd> para imprimir esta lámina, o abre la app en una pestaña independiente.
+                    </>
+                  ) : (
+                    <span>Vista previa de la ficha técnica vertical (1 lámina).</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleRetryPrint}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded hover:bg-blue-800 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Imprimir ahora
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExitPrintPreview}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Volver al editor
+                  </button>
+                </div>
+              </div>
+            )}
             <section
               ref={rightPaneRef}
-              className="space-y-4 min-w-0 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll print:overflow-visible print:h-auto print:py-0 print:space-y-0 print-sheet-wrapper"
+              className={
+                isPrintPreview
+                  ? 'bg-white border border-slate-300 shadow-lg rounded-md p-6 flex flex-col gap-3 min-h-[1060px] print:min-h-0 print:border-0 print:shadow-none print:rounded-none print:p-0 print:gap-0 print:block print-sheet-wrapper'
+                  : 'space-y-4 min-w-0 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll print:overflow-visible print:h-auto print:py-0 print:space-y-0 print-sheet-wrapper'
+              }
             >
               {/* Print-only executive header (logo top + wall title) */}
-              <div className="hidden print:flex items-center justify-between gap-4 pb-2.5 border-b-2 border-slate-900 print-avoid-break">
+              <div
+                className={`${
+                  isPrintPreview ? 'flex' : 'hidden print:flex'
+                } items-center justify-between gap-4 pb-2.5 border-b-2 border-slate-900 print-avoid-break`}
+              >
                 <div className="flex items-center gap-3 min-w-0">
                   <img
                     src={LOGO_PATH}
@@ -428,8 +563,9 @@ export default function App() {
                             showFire={opts.verifyFire}
                             showAcoustic={opts.verifyAcoustic}
                             showThermal={opts.verifyThermal}
+                            alwaysVisible={isPrintPreview}
                           />
-                          <div className="print:hidden">
+                          <div className={isPrintPreview ? 'hidden' : 'print:hidden'}>
                             <ResultsPanel
                               spec={spec}
                               fireResults={fireResults}
@@ -452,8 +588,9 @@ export default function App() {
                       spec={spec}
                       fireResults={fireResults}
                       acousticResults={acousticResults}
+                      alwaysVisible={isPrintPreview}
                     />
-                    <div className="print:hidden">
+                    <div className={isPrintPreview ? 'hidden' : 'print:hidden'}>
                       <ResultsPanel
                         spec={spec}
                         fireResults={fireResults}
@@ -467,7 +604,11 @@ export default function App() {
               })()}
 
               {/* Print-only footer pinned to the bottom of the single portrait sheet */}
-              <div className="hidden print:flex items-end justify-between gap-4 pt-2.5 border-t-2 border-slate-900 print-sheet-footer">
+              <div
+                className={`${
+                  isPrintPreview ? 'flex mt-auto' : 'hidden print:flex'
+                } items-end justify-between gap-4 pt-2.5 border-t-2 border-slate-900 print-sheet-footer`}
+              >
                 <div className="leading-snug">
                   <div className="font-display text-sm font-bold tracking-wide text-slate-900">
                     MAX AMPUERO SIMPSON
