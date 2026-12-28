@@ -1,11 +1,25 @@
 interface InteriorCoffeePersonProps {
   transform: string;
   lookUp?: boolean;
+  lookDown?: boolean;
+  flipX?: boolean;
 }
 
-export function InteriorCoffeePerson({ transform, lookUp = false }: InteriorCoffeePersonProps) {
+export function InteriorCoffeePerson({
+  transform,
+  lookUp = false,
+  lookDown = false,
+  flipX = false,
+}: InteriorCoffeePersonProps) {
+  const headTransform = lookUp
+    ? 'rotate(-30 -10.5 22.5)'
+    : lookDown
+    ? 'rotate(24 -10.5 22.5)'
+    : undefined;
+
   return (
     <g transform={transform} aria-hidden="true">
+      <g transform={flipX ? 'scale(-1, 1)' : undefined}>
       {/* Soft contact shadow & floor line */}
       <ellipse cx={-2} cy={84} rx={36} ry={2.4} fill="#e2e8f0" />
       <line x1={-46} y1={84} x2={44} y2={84} stroke="#cbd5e1" strokeWidth={1} strokeLinecap="round" />
@@ -157,8 +171,8 @@ export function InteriorCoffeePerson({ transform, lookUp = false }: InteriorCoff
         strokeLinejoin="round"
       />
 
-      {/* Head (tilts upward when lookUp is true) */}
-      <g transform={lookUp ? 'rotate(-30 -10.5 22.5)' : undefined}>
+      {/* Head (tilts upward when lookUp, downward when lookDown) */}
+      <g transform={headTransform}>
         {/* Back hair volume */}
         <path
           d="M -16.5 22 C -21 20 -22.5 14 -19 10 C -17 7.5 -12.5 6.8 -8.5 8.5 C -5.5 9.8 -4.5 12.2 -5.5 14.5 L -16.5 22 Z"
@@ -189,11 +203,16 @@ export function InteriorCoffeePerson({ transform, lookUp = false }: InteriorCoff
         <ellipse cx={-6.8} cy={19.4} rx={1.9} ry={1.1} fill="#fb7185" fillOpacity={0.32} />
         {/* Eyebrow */}
         <path d="M -9.2 14.3 Q -7.2 13.6 -5.4 14.3" fill="none" stroke="#3f2e21" strokeWidth={0.75} strokeLinecap="round" />
-        {/* Eye: gently open gazing upward when lookUp, peacefully closed otherwise */}
+        {/* Eye: gazing upward when lookUp, downward when lookDown, peacefully closed otherwise */}
         {lookUp ? (
           <g>
             <ellipse cx={-6.9} cy={16.1} rx={1.35} ry={1.05} fill="#ffffff" stroke="#291d14" strokeWidth={0.75} />
             <circle cx={-6.4} cy={15.65} r={0.65} fill="#291d14" />
+          </g>
+        ) : lookDown ? (
+          <g>
+            <ellipse cx={-6.9} cy={16.2} rx={1.35} ry={1.05} fill="#ffffff" stroke="#291d14" strokeWidth={0.75} />
+            <circle cx={-6.45} cy={16.65} r={0.65} fill="#291d14" />
           </g>
         ) : (
           <path d="M -8.8 16.6 Q -7.2 15.6 -5.6 16.6" fill="none" stroke="#291d14" strokeWidth={1} strokeLinecap="round" />
@@ -287,6 +306,7 @@ export function InteriorCoffeePerson({ transform, lookUp = false }: InteriorCoff
         strokeWidth={0.9}
         strokeLinecap="round"
       />
+      </g>
     </g>
   );
 }

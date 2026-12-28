@@ -35,10 +35,11 @@ import {
   type CavityDropCheck,
   type FreeLayerRef,
 } from '../data/catalogOptions';
-import { resolveFreeModeOptions } from '../data/hygrothermal';
+import { resolveFreeModeOptions, resolveSurfaceResistances } from '../data/hygrothermal';
 import {
   HorizontalElevationContent,
   computeHorizontalElevationMetrics,
+  isHorizontalFreeStackReversed,
 } from './HorizontalSectionSvg';
 import {
   ExteriorSunCloud,
@@ -139,6 +140,8 @@ export function SectionDiagram({
 
   const isFreeMode = spec.mode === 'libres';
   const isHorizontal = isHorizontalCategory(spec.category);
+  const surfaceRes = resolveSurfaceResistances(spec);
+  const isBothInteriorRsi = isFreeMode && surfaceRes.adjacentBoundary === 'interior';
   const isHygrothermalActive = isFreeMode && resolveFreeModeOptions(spec).hygrothermalCalc;
   const effectiveBetweenUnits =
     isBetweenUnits &&
@@ -263,7 +266,34 @@ export function SectionDiagram({
       : spec.coreDepthMm;
 
   const canDragInDiagram =
-    !isHorizontal && isFreeMode && freeLayers.length > 0 && Boolean(onFreeLayersChange);
+    isFreeMode && freeLayers.length > 0 && Boolean(onFreeLayersChange);
+  const isHorizFreeReversed = isHorizontal && isHorizontalFreeStackReversed(spec);
+
+  const horizLayerRects = (() => {
+    if (!horizMetrics || !isFreeMode) return [];
+    let cursorY = horizMetrics.topY;
+    return horizMetrics.freeLayers.map((layer, idx) => {
+      const h = horizMetrics.freeHeights[idx] ?? 0;
+      const y = cursorY;
+      cursorY += h;
+      return { layer, idx, y, y2: y + h, mid: y + h / 2, h };
+    });
+  })();
+
+  const getHorizCavityKidRects = (cavLayer: FreeLayer, cy: number, ch: number) => {
+    const kids = cavLayer.children ?? [];
+    if (kids.length === 0 || cavLayer.thicknessMm <= 0) return [];
+    let kidCursor = cy;
+    const result: { kid: FreeLayer; y: number; h: number }[] = [];
+    for (const kid of kids) {
+      const rawH = Math.max(6, (Math.max(0, kid.thicknessMm) / cavLayer.thicknessMm) * ch);
+      const kidH = Math.min(cy + ch - kidCursor, rawH);
+      if (kidH <= 1) continue;
+      result.push({ kid, y: kidCursor, h: kidH });
+      kidCursor += kidH;
+    }
+    return result;
+  };
 
   const freeLayerRects = (() => {
     let cursorX = startX;
@@ -295,11 +325,99 @@ export function SectionDiagram({
   };
 
   type SvgDropTarget =
-    | { kind: 'slot'; layerId: string; position: 'before' | 'after'; lineX: number }
-    | { kind: 'cavity'; cavityId: string; x: number; w: number; check: CavityDropCheck }
+    | { kind: 'slot'; layerId: string; position: 'before' | 'after'; lineX: number; lineY: number }
+    | { kind: 'cavity'; cavityId: string; x: number; w: number; y: number; h: number; check: CavityDropCheck }
     | null;
 
-  const resolveSvgDropTarget = (ref: FreeLayerRef, pointerX: number): SvgDropTarget => {
+  const resolveSvgDropTarget = (
+    ref: FreeLayerRef,
+    pointerX: number,
+    pointerY: number
+  ): SvgDropTarget => {
+    if (isHorizontal && horizMetrics) {
+      const visibleRects = horizLayerRects.filter((r) => r.h > 0);
+      if (visibleRects.length === 0) return null;
+
+      const mapPos = (visualPos: 'before' | 'after'): 'before' | 'after' =>
+        isHorizFreeReversed ? (visualPos === 'before' ? 'after' : 'before') : visualPos;
+
+      const first = visibleRects[0];
+      const last = visibleRects[visibleRects.length - 1];
+      if (pointerY <= first.y) {
+        return ref.id === first.layer.id
+          ? null
+          : {
+              kind: 'slot',
+              layerId: first.layer.id,
+              position: mapPos('before'),
+              lineX: 0,
+              lineY: first.y,
+            };
+      }
+      if (pointerY >= last.y2) {
+        return ref.id === last.layer.id
+          ? null
+          : {
+              kind: 'slot',
+              layerId: last.layer.id,
+              position: mapPos('after'),
+              lineX: 0,
+              lineY: last.y2,
+            };
+      }
+
+      for (const rect of visibleRects) {
+        if (pointerY >= rect.y && pointerY <= rect.y2) {
+          if (rect.layer.id === ref.id) return null;
+
+          if (isCavityHatch(rect.layer.hatch)) {
+            const edgeH = Math.min(10, rect.h * 0.2);
+            if (pointerY < rect.y + edgeH) {
+              return {
+                kind: 'slot',
+                layerId: rect.layer.id,
+                position: mapPos('before'),
+                lineX: 0,
+                lineY: rect.y,
+              };
+            }
+            if (pointerY > rect.y2 - edgeH) {
+              return {
+                kind: 'slot',
+                layerId: rect.layer.id,
+                position: mapPos('after'),
+                lineX: 0,
+                lineY: rect.y2,
+              };
+            }
+            if (ref.parentCavityId === rect.layer.id) {
+              return null;
+            }
+            return {
+              kind: 'cavity',
+              cavityId: rect.layer.id,
+              x: horizMetrics.elemX,
+              w: horizMetrics.elemW,
+              y: rect.y,
+              h: rect.h,
+              check: checkCavityDrop(freeLayers, rect.layer, ref),
+            };
+          }
+
+          const visualPos = pointerY < rect.mid ? 'before' : 'after';
+          return {
+            kind: 'slot',
+            layerId: rect.layer.id,
+            position: mapPos(visualPos),
+            lineX: 0,
+            lineY: visualPos === 'before' ? rect.y : rect.y2,
+          };
+        }
+      }
+
+      return null;
+    }
+
     const visibleRects = freeLayerRects.filter((r) => r.w > 0);
     if (visibleRects.length === 0) return null;
 
@@ -308,12 +426,12 @@ export function SectionDiagram({
     if (pointerX <= first.x) {
       return ref.id === first.layer.id
         ? null
-        : { kind: 'slot', layerId: first.layer.id, position: 'before', lineX: first.x };
+        : { kind: 'slot', layerId: first.layer.id, position: 'before', lineX: first.x, lineY: 0 };
     }
     if (pointerX >= last.x2) {
       return ref.id === last.layer.id
         ? null
-        : { kind: 'slot', layerId: last.layer.id, position: 'after', lineX: last.x2 };
+        : { kind: 'slot', layerId: last.layer.id, position: 'after', lineX: last.x2, lineY: 0 };
     }
 
     for (const rect of visibleRects) {
@@ -323,10 +441,22 @@ export function SectionDiagram({
         if (isCavityHatch(rect.layer.hatch)) {
           const edgeW = Math.min(12, rect.w * 0.2);
           if (pointerX < rect.x + edgeW) {
-            return { kind: 'slot', layerId: rect.layer.id, position: 'before', lineX: rect.x };
+            return {
+              kind: 'slot',
+              layerId: rect.layer.id,
+              position: 'before',
+              lineX: rect.x,
+              lineY: 0,
+            };
           }
           if (pointerX > rect.x2 - edgeW) {
-            return { kind: 'slot', layerId: rect.layer.id, position: 'after', lineX: rect.x2 };
+            return {
+              kind: 'slot',
+              layerId: rect.layer.id,
+              position: 'after',
+              lineX: rect.x2,
+              lineY: 0,
+            };
           }
           if (ref.parentCavityId === rect.layer.id) {
             return null;
@@ -336,6 +466,8 @@ export function SectionDiagram({
             cavityId: rect.layer.id,
             x: rect.x,
             w: rect.w,
+            y: wallTopY,
+            h: wallHeight,
             check: checkCavityDrop(freeLayers, rect.layer, ref),
           };
         }
@@ -346,6 +478,7 @@ export function SectionDiagram({
           layerId: rect.layer.id,
           position: pos,
           lineX: pos === 'before' ? rect.x : rect.x2,
+          lineY: 0,
         };
       }
     }
@@ -412,7 +545,7 @@ export function SectionDiagram({
       // Ignore release errors
     }
     if (svgDrag.active && onFreeLayersChange) {
-      const target = resolveSvgDropTarget(svgDrag.ref, svgDrag.pointerX);
+      const target = resolveSvgDropTarget(svgDrag.ref, svgDrag.pointerX, svgDrag.pointerY);
       if (target?.kind === 'slot') {
         const { next: withoutDragged, removed } = removeFreeLayerByRef(freeLayers, svgDrag.ref);
         if (removed) {
@@ -452,7 +585,9 @@ export function SectionDiagram({
   };
 
   const activeSvgDropTarget: SvgDropTarget =
-    svgDrag && svgDrag.active ? resolveSvgDropTarget(svgDrag.ref, svgDrag.pointerX) : null;
+    svgDrag && svgDrag.active
+      ? resolveSvgDropTarget(svgDrag.ref, svgDrag.pointerX, svgDrag.pointerY)
+      : null;
   const activeDraggedLayer =
     svgDrag && svgDrag.active ? findFreeLayerByRef(freeLayers, svgDrag.ref) : null;
 
@@ -2056,12 +2191,232 @@ export function SectionDiagram({
           </defs>
 
           {isHorizontal && horizMetrics ? (
-            <HorizontalElevationContent
-              spec={spec}
-              metrics={horizMetrics}
-              isBetweenUnits={effectiveBetweenUnits}
-              isDivisorioUnits={effectiveDivisorioUnits}
-            />
+            <g>
+              <HorizontalElevationContent
+                spec={spec}
+                metrics={horizMetrics}
+                isBetweenUnits={effectiveBetweenUnits}
+                isDivisorioUnits={effectiveDivisorioUnits}
+              />
+              {canDragInDiagram && (
+                <g data-ui-only="true">
+                  {/* Horizontal top-level layer drag zones */}
+                  {horizLayerRects.map(({ layer, y, h }) => {
+                    if (h <= 0) return null;
+                    const isSource = svgDrag?.active && svgDrag.ref.id === layer.id;
+                    const isHovered =
+                      !svgDrag?.active &&
+                      hoveredRef?.id === layer.id &&
+                      hoveredRef.parentCavityId === null;
+                    return (
+                      <g key={`hhit-${layer.id}`}>
+                        <rect
+                          x={horizMetrics.elemX}
+                          y={y}
+                          width={horizMetrics.elemW}
+                          height={h}
+                          fill={isSource ? '#ffffff' : 'transparent'}
+                          fillOpacity={isSource ? 0.52 : 0}
+                          stroke={isHovered ? '#2563eb' : 'none'}
+                          strokeWidth={isHovered ? 1.5 : 0}
+                          strokeDasharray={isHovered ? '4 3' : undefined}
+                          className={svgDrag?.active ? 'cursor-grabbing' : 'cursor-grab'}
+                          onPointerEnter={() =>
+                            setHoveredRef({ id: layer.id, parentCavityId: null })
+                          }
+                          onPointerLeave={() =>
+                            setHoveredRef((prev) =>
+                              prev?.id === layer.id && prev.parentCavityId === null ? null : prev
+                            )
+                          }
+                          onPointerDown={(e) =>
+                            handleLayerPointerDown(e, { id: layer.id, parentCavityId: null })
+                          }
+                        />
+                        {/* Nested insulation drag zones (middle span leaves left/right to grab cavity frame) */}
+                        {isCavityHatch(layer.hatch) &&
+                          getHorizCavityKidRects(layer, y, h).map(({ kid, y: kidY, h: kidH }) => {
+                            const padX = Math.min(28, horizMetrics.elemW * 0.12);
+                            const hitX = horizMetrics.elemX + padX;
+                            const hitW = Math.max(24, horizMetrics.elemW - padX * 2);
+                            const isKidSource = svgDrag?.active && svgDrag.ref.id === kid.id;
+                            const isKidHover =
+                              !svgDrag?.active &&
+                              hoveredRef?.id === kid.id &&
+                              hoveredRef.parentCavityId === layer.id;
+                            return (
+                              <rect
+                                key={`hhit-kid-${kid.id}`}
+                                x={hitX}
+                                y={kidY}
+                                width={hitW}
+                                height={kidH}
+                                fill={isKidSource ? '#ffffff' : 'transparent'}
+                                fillOpacity={isKidSource ? 0.58 : 0}
+                                stroke={isKidHover ? '#d97706' : 'none'}
+                                strokeWidth={isKidHover ? 1.6 : 0}
+                                strokeDasharray={isKidHover ? '3 2' : undefined}
+                                className={svgDrag?.active ? 'cursor-grabbing' : 'cursor-grab'}
+                                onPointerEnter={() =>
+                                  setHoveredRef({ id: kid.id, parentCavityId: layer.id })
+                                }
+                                onPointerLeave={() =>
+                                  setHoveredRef((prev) =>
+                                    prev?.id === kid.id && prev.parentCavityId === layer.id
+                                      ? null
+                                      : prev
+                                  )
+                                }
+                                onPointerDown={(e) =>
+                                  handleLayerPointerDown(e, {
+                                    id: kid.id,
+                                    parentCavityId: layer.id,
+                                  })
+                                }
+                              />
+                            );
+                          })}
+                      </g>
+                    );
+                  })}
+
+                  {/* Active horizontal drop indicator bar */}
+                  {activeSvgDropTarget?.kind === 'slot' && (
+                    <g pointerEvents="none">
+                      <line
+                        x1={horizMetrics.elemX - 12}
+                        y1={activeSvgDropTarget.lineY}
+                        x2={horizMetrics.elemX + horizMetrics.elemW + 12}
+                        y2={activeSvgDropTarget.lineY}
+                        stroke="#2563eb"
+                        strokeWidth={3}
+                        strokeLinecap="round"
+                      />
+                      <circle
+                        cx={horizMetrics.elemX - 12}
+                        cy={activeSvgDropTarget.lineY}
+                        r={3.5}
+                        fill="#2563eb"
+                      />
+                      <circle
+                        cx={horizMetrics.elemX + horizMetrics.elemW + 12}
+                        cy={activeSvgDropTarget.lineY}
+                        r={3.5}
+                        fill="#2563eb"
+                      />
+                    </g>
+                  )}
+
+                  {/* Active horizontal cavity highlight */}
+                  {activeSvgDropTarget?.kind === 'cavity' && (() => {
+                    const isValid = activeSvgDropTarget.check.status === 'valid';
+                    const fillColor = isValid ? '#10b981' : '#ef4444';
+                    const strokeColor = isValid ? '#059669' : '#dc2626';
+                    const cx = activeSvgDropTarget.x + activeSvgDropTarget.w / 2;
+                    const msg = activeSvgDropTarget.check.message;
+                    const pillW = Math.min(280, Math.max(130, msg.length * 5.6 + 18));
+                    const clampedCx = Math.max(
+                      pillW / 2 + 8,
+                      Math.min(horizMetrics.vbWidth - pillW / 2 - 8, cx)
+                    );
+                    const pillY = activeSvgDropTarget.y + activeSvgDropTarget.h / 2 - 11;
+                    return (
+                      <g pointerEvents="none">
+                        <rect
+                          x={activeSvgDropTarget.x + 1}
+                          y={activeSvgDropTarget.y + 1}
+                          width={Math.max(4, activeSvgDropTarget.w - 2)}
+                          height={Math.max(4, activeSvgDropTarget.h - 2)}
+                          fill={fillColor}
+                          fillOpacity={0.18}
+                          stroke={strokeColor}
+                          strokeWidth={2}
+                          strokeDasharray="5 3"
+                        />
+                        <rect
+                          x={clampedCx - pillW / 2}
+                          y={pillY}
+                          width={pillW}
+                          height={22}
+                          rx={4}
+                          fill={isValid ? '#ecfdf5' : '#fef2f2'}
+                          stroke={strokeColor}
+                          strokeWidth={1.1}
+                        />
+                        <text
+                          x={clampedCx}
+                          y={pillY + 14}
+                          textAnchor="middle"
+                          fontSize={9.5}
+                          fontFamily="Public Sans, sans-serif"
+                          fontWeight={600}
+                          fill={isValid ? '#065f46' : '#991b1b'}
+                        >
+                          {msg}
+                        </text>
+                      </g>
+                    );
+                  })()}
+
+                  {/* Ghost strip following pointer while dragging horizontally */}
+                  {svgDrag?.active && activeDraggedLayer && (() => {
+                    const ghostH = Math.max(
+                      12,
+                      Math.min(
+                        64,
+                        freeLayerVisualWidth(activeDraggedLayer.thicknessMm, activeDraggedLayer.hatch) *
+                          0.65
+                      )
+                    );
+                    const label = `${
+                      activeDraggedLayer.name.trim() ||
+                      FREE_LAYER_HATCH_MAP[activeDraggedLayer.hatch]?.defaultName
+                    } · ${activeDraggedLayer.thicknessMm} mm`;
+                    const badgeW = Math.min(220, Math.max(96, label.length * 5.6 + 16));
+                    const gy = Math.max(
+                      4,
+                      Math.min(horizMetrics.vbHeight - ghostH - 4, svgDrag.pointerY - ghostH / 2)
+                    );
+                    const bcx = horizMetrics.elemX + horizMetrics.elemW / 2;
+                    return (
+                      <g pointerEvents="none">
+                        <rect
+                          x={horizMetrics.elemX}
+                          y={gy}
+                          width={horizMetrics.elemW}
+                          height={ghostH}
+                          fill="#2563eb"
+                          fillOpacity={0.14}
+                          stroke="#2563eb"
+                          strokeWidth={1.4}
+                          strokeDasharray="4 3"
+                        />
+                        <rect
+                          x={bcx - badgeW / 2}
+                          y={Math.max(4, gy - 22)}
+                          width={badgeW}
+                          height={18}
+                          rx={3}
+                          fill="#0f172a"
+                          fillOpacity={0.92}
+                        />
+                        <text
+                          x={bcx}
+                          y={Math.max(16, gy - 10)}
+                          textAnchor="middle"
+                          fontSize={9}
+                          fontFamily="Public Sans, sans-serif"
+                          fontWeight={600}
+                          fill="#ffffff"
+                        >
+                          {label}
+                        </text>
+                      </g>
+                    );
+                  })()}
+                </g>
+              )}
+            </g>
           ) : (
           <>
           {/* Subtle center axis */}
@@ -2097,7 +2452,11 @@ export function SectionDiagram({
             fontFamily="Public Sans, sans-serif"
             fill="#64748b"
           >
-            {isHygrothermalActive ? 'Interior' : 'Interior / Expuesta'}
+            {isFreeMode
+              ? `Interior · Rsi ${surfaceRes.rsi.toFixed(2).replace('.', ',')}`
+              : isHygrothermalActive
+              ? 'Interior'
+              : 'Interior / Expuesta'}
           </text>
           {effectiveDivisorioUnits && (
             <text
@@ -2137,7 +2496,11 @@ export function SectionDiagram({
             fontFamily="Public Sans, sans-serif"
             fill="#64748b"
           >
-            {isHygrothermalActive
+            {isBothInteriorRsi
+              ? `Interior · Rsi ${surfaceRes.rse.toFixed(2).replace('.', ',')}`
+              : isFreeMode
+              ? `Exterior · Rse ${surfaceRes.rse.toFixed(2).replace('.', ',')}`
+              : isHygrothermalActive
               ? 'Exterior'
               : effectiveBetweenUnits
               ? 'Interior / Expuesta'
@@ -2156,8 +2519,13 @@ export function SectionDiagram({
             </text>
           )}
 
-          {/* Cara B illustration: noisy drum kit when separating units or dual F+acoustic, else exterior sun & cloud */}
-          {effectiveBetweenUnits ? (
+          {/* Cara B illustration: facing coffee person when both sides are Rsi, noisy drum kit when separating units, else exterior sun & cloud */}
+          {isBothInteriorRsi ? (
+            <InteriorCoffeePerson
+              transform={`translate(${endX + 74}, ${Math.max(wallTopY + 72, wallTopY + wallHeight / 2 - 16)})`}
+              flipX
+            />
+          ) : effectiveBetweenUnits ? (
             <NoisyDrumSet
               transform={`translate(${endX + 74}, ${Math.max(wallTopY + 72, wallTopY + wallHeight / 2 - 16)})`}
             />

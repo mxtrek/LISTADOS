@@ -862,11 +862,17 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                 Capas ({freeLayers.length})
               </h3>
               <p className="text-[11px] text-slate-500">
-                {spec.category === 'techumbre' || spec.category === 'cielo'
-                  ? 'De Cara A (Interior, abajo) a Cara B (Exterior, arriba). Sin límite de capas.'
-                  : isHorizontal
-                  ? 'De Cara A (Superior) a Cara B (Inferior). Sin límite de capas.'
-                  : 'De Cara A (Interior) a Cara B (Exterior). Sin límite de capas.'}
+                {isHorizontal
+                  ? surfaceRes.adjacentBoundary === 'interior'
+                    ? surfaceRes.heatFlow === 'ascendente'
+                      ? 'De Cara A (Interior, abajo) a Cara B (Interior, arriba). Sin límite de capas.'
+                      : 'De Cara A (Interior, arriba) a Cara B (Interior, abajo). Sin límite de capas.'
+                    : surfaceRes.heatFlow === 'ascendente'
+                    ? 'De Cara A (Interior · Rsi, abajo) a Cara B (Exterior · Rse, arriba). Sin límite de capas.'
+                    : 'De Cara A (Interior · Rsi, arriba) a Cara B (Exterior · Rse, abajo). Sin límite de capas.'
+                  : surfaceRes.adjacentBoundary === 'interior'
+                  ? 'De Cara A (Interior · Rsi) a Cara B (Interior · Rsi). Sin límite de capas.'
+                  : 'De Cara A (Interior · Rsi) a Cara B (Exterior · Rse). Sin límite de capas.'}
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">

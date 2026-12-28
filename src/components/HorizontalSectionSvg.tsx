@@ -18,6 +18,7 @@ import {
   InteriorCoffeePerson,
   NoisyDrumSet,
 } from './EnvironmentIllustrations';
+import { resolveSurfaceResistances } from '../data/hygrothermal';
 
 function getBoardHatchStyle(hatchKey: string): { fill: string; stroke: string } {
   switch (hatchKey) {
@@ -348,17 +349,26 @@ export interface HorizontalElevationMetrics {
   freeLayers: FreeLayer[];
 }
 
+export function isHorizontalFreeStackReversed(spec: AssemblySpec): boolean {
+  if (spec.mode !== 'libres') return false;
+  const { heatFlow } = resolveSurfaceResistances(spec);
+  return heatFlow === 'ascendente';
+}
+
 export function computeHorizontalElevationMetrics(
   spec: AssemblySpec,
   spanScale = 1,
   isBetweenUnits = false
 ): HorizontalElevationMetrics {
   const isFree = spec.mode === 'libres';
+  const surfaceRes = resolveSurfaceResistances(spec);
+  const isBothRsi = isFree && surfaceRes.adjacentBoundary === 'interior';
+  const showTopPerson = isFree && (isBothRsi || surfaceRes.heatFlow === 'descendente');
+  const showBotCloud = isFree && !isBothRsi && surfaceRes.heatFlow === 'descendente';
   const rawFreeLayers = isFree ? spec.freeLayers ?? [] : [];
-  const freeLayers =
-    isFree && (spec.category === 'techumbre' || spec.category === 'cielo')
-      ? [...rawFreeLayers].reverse()
-      : rawFreeLayers;
+  const freeLayers = isHorizontalFreeStackReversed(spec)
+    ? [...rawFreeLayers].reverse()
+    : rawFreeLayers;
   const freeHeights = freeLayers.map((l) => freeLayerVisualHeight(l));
 
   const eifsMm = !isFree && spec.eifsThicknessMm ? spec.eifsThicknessMm : 0;
@@ -380,9 +390,9 @@ export function computeHorizontalElevationMetrics(
   const leftMargin = 225;
   const rightMargin = 195;
   const vbWidth = leftMargin + elemW + rightMargin;
-  const showDrumOnTop = isBetweenUnits && spec.category !== 'techumbre';
-  const topPad = showDrumOnTop ? 132 : 112;
-  const bottomPad = 140;
+  const showDrumOnTop = !isBothRsi && !showTopPerson && isBetweenUnits && spec.category !== 'techumbre';
+  const topPad = showDrumOnTop || showTopPerson ? 132 : 112;
+  const bottomPad = showBotCloud ? 112 : 140;
   const elemX = leftMargin;
   const topY = topPad;
 
@@ -443,18 +453,31 @@ export function HorizontalElevationContent({
   } = metrics;
 
   const isFree = spec.mode === 'libres';
+  const surfaceRes = resolveSurfaceResistances(spec);
+  const isBothRsi = isFree && surfaceRes.adjacentBoundary === 'interior';
+  const isDescendenteFree = isFree && !isBothRsi && surfaceRes.heatFlow === 'descendente';
+  const showTopPerson = isFree && (isBothRsi || isDescendenteFree);
+  const showBotCloud = isDescendenteFree;
+  const rsiLabel = `Rsi ${surfaceRes.rsi.toFixed(2).replace('.', ',')}`;
+  const rseLabel = `Rse ${surfaceRes.rse.toFixed(2).replace('.', ',')}`;
   const isTechumbre = spec.category === 'techumbre';
   const isCielo = spec.category === 'cielo';
   const isLosa = spec.category === 'losa';
-  const showDrumOnTop = isBetweenUnits && !isTechumbre;
+  const showDrumOnTop = !isBothRsi && !showTopPerson && isBetweenUnits && !isTechumbre;
   const elemEndX = elemX + elemW;
   const bottomY = topY + totalH;
   const totalMm = computeTotalThicknessMm(spec);
   const coreOpt = CORE_MAP[spec.coreType];
   const insOpt = INSULATION_MAP[spec.insulationType];
 
-  const topEnvLabel = showDrumOnTop
+  const topEnvLabel = isBothRsi
+    ? `INTERIOR · ${rsiLabel}`
+    : isDescendenteFree
+    ? `INTERIOR · ${rsiLabel}`
+    : showDrumOnTop
     ? 'INTERIOR / EXPUESTA · CARA A'
+    : isFree
+    ? `EXTERIOR · ${rseLabel}`
     : isTechumbre
     ? 'EXTERIOR'
     : isCielo
@@ -462,27 +485,45 @@ export function HorizontalElevationContent({
     : isLosa
     ? 'PISO SUPERIOR / CARA A'
     : 'SUPERIOR · CARA A';
-  const topEnvSub = showDrumOnTop
+  const topEnvSub = isBothRsi
+    ? 'Recinto interior superior (Cara B)'
+    : isDescendenteFree
+    ? 'Recinto interior superior (Cara A)'
+    : showDrumOnTop
     ? isDivisorioUnits
       ? 'Entre unidades de vivienda (arriba)'
       : 'Recinto habitable superior'
+    : isFree
+    ? 'Intemperie / exterior (Cara B)'
     : isTechumbre
     ? 'Intemperie / cubierta (arriba)'
     : isCielo
     ? 'Lado superior / estructura'
     : 'Tránsito / losa superior';
 
-  const botEnvLabel = showDrumOnTop
+  const botEnvLabel = isBothRsi
+    ? `INTERIOR · ${rsiLabel}`
+    : isDescendenteFree
+    ? `EXTERIOR · ${rseLabel}`
+    : showDrumOnTop
     ? 'INTERIOR / EXPUESTA · CARA B'
+    : isFree
+    ? `INTERIOR · ${rsiLabel}`
     : isTechumbre
     ? 'INTERIOR'
     : isCielo
     ? 'INTERIOR / CIELO'
     : 'INFERIOR · CIELO';
-  const botEnvSub = showDrumOnTop
+  const botEnvSub = isBothRsi
+    ? 'Recinto interior inferior (Cara A)'
+    : isDescendenteFree
+    ? 'Exterior / espacio ventilado (Cara B)'
+    : showDrumOnTop
     ? isDivisorioUnits
       ? 'Entre unidades de vivienda (abajo)'
       : 'Recinto habitable (abajo)'
+    : isFree
+    ? 'Recinto interior (Cara A)'
     : isTechumbre
     ? 'Recinto interior (abajo)'
     : isCielo
@@ -1004,8 +1045,13 @@ export function HorizontalElevationContent({
         strokeOpacity={0.45}
       />
 
-      {/* TOP illustration: noisy drum kit when separating units, else exterior sun & cloud */}
-      {showDrumOnTop ? (
+      {/* TOP illustration: coffee person looking down (Rsi on top), drum kit (between units), or exterior sun & cloud (Rse on top) */}
+      {showTopPerson ? (
+        <InteriorCoffeePerson
+          transform={`translate(${elemX + elemW / 2}, ${topY - 120})`}
+          lookDown
+        />
+      ) : showDrumOnTop ? (
         <NoisyDrumSet transform={`translate(${elemX + elemW / 2}, ${topY - 122})`} />
       ) : (
         <ExteriorSunCloud transform={`translate(${elemX + elemW / 2}, ${topY - 58})`} />
@@ -1021,7 +1067,7 @@ export function HorizontalElevationContent({
           fontWeight={700}
           fontFamily="Barlow Condensed, sans-serif"
           letterSpacing="0.08em"
-          fill={showDrumOnTop ? '#0f172a' : isTechumbre ? '#0369a1' : '#475569'}
+          fill={showDrumOnTop || showTopPerson ? '#0f172a' : isTechumbre || isFree ? '#0369a1' : '#475569'}
         >
           ▲ {topEnvLabel}
         </text>
@@ -1037,7 +1083,7 @@ export function HorizontalElevationContent({
         </text>
       </g>
 
-      {/* BOTTOM environment indicator (INTERIOR for techumbre / CIELO for others) */}
+      {/* BOTTOM environment indicator */}
       <g>
         <text
           x={elemX + elemW / 2}
@@ -1047,7 +1093,7 @@ export function HorizontalElevationContent({
           fontWeight={700}
           fontFamily="Barlow Condensed, sans-serif"
           letterSpacing="0.08em"
-          fill={showDrumOnTop || isTechumbre ? '#0f172a' : '#475569'}
+          fill={showBotCloud ? '#0369a1' : showDrumOnTop || isTechumbre || isFree ? '#0f172a' : '#475569'}
         >
           ▼ {botEnvLabel}
         </text>
@@ -1063,11 +1109,15 @@ export function HorizontalElevationContent({
         </text>
       </g>
 
-      {/* BOTTOM interior person drinking coffee, looking upward */}
-      <InteriorCoffeePerson
-        transform={`translate(${elemX + elemW / 2}, ${bottomY + 42})`}
-        lookUp
-      />
+      {/* BOTTOM illustration: exterior sun & cloud when Rse is below, else coffee person looking upward */}
+      {showBotCloud ? (
+        <ExteriorSunCloud transform={`translate(${elemX + elemW / 2}, ${bottomY + 72})`} />
+      ) : (
+        <InteriorCoffeePerson
+          transform={`translate(${elemX + elemW / 2}, ${bottomY + 42})`}
+          lookUp
+        />
+      )}
 
       {/* Subtle architectural elevation guide band above techumbre / floor line */}
       {isTechumbre && (
