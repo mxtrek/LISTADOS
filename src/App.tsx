@@ -40,12 +40,20 @@ import { CatalogExplorer } from './components/CatalogExplorer';
 import { SavedAssemblies } from './components/SavedAssemblies';
 import { NormativeGuide } from './components/NormativeGuide';
 import { SaveDetailModal } from './components/SaveDetailModal';
-import { PrintTitleModal, buildDefaultWallTitle } from './components/PrintTitleModal';
+import {
+  PrintTitleModal,
+  buildDefaultWallTitle,
+  type PrintConfirmPayload,
+} from './components/PrintTitleModal';
 import { PrintCatalogSummary } from './components/PrintCatalogSummary';
 import { ShareDetailModal } from './components/ShareDetailModal';
 import { ExternalReportModal } from './components/ExternalReportModal';
 import { SolutionProposer } from './components/SolutionProposer';
 import { decodeSpecFromHash } from './utils/shareLink';
+import {
+  extractAcousticSolutionCrop,
+  extractFireSolutionCrop,
+} from './utils/officialPdfCropper';
 import { resolveFreeModeOptions } from './data/hygrothermal';
 
 type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas';
@@ -93,6 +101,79 @@ function loadInitialSaved(): SavedAssembly[] {
   }
 }
 
+function getAssemblyConfigSignature(spec: AssemblySpec): string {
+  const mode = spec.mode === 'libres' ? 'libres' : 'listados';
+  if (mode === 'libres') {
+    return JSON.stringify({
+      mode,
+      category: spec.category,
+      freeLayers: (spec.freeLayers ?? []).map((l) => ({
+        name: l.name,
+        thicknessMm: l.thicknessMm,
+        hatch: l.hatch,
+        materialId: l.materialId ?? null,
+        lambdaWmK: l.lambdaWmK ?? null,
+        thermalR: l.thermalR ?? null,
+        vaporMu: l.vaporMu ?? null,
+        vaporMuWet: l.vaporMuWet ?? null,
+        vaporSdM: l.vaporSdM ?? null,
+        hygroExempt: Boolean(l.hygroExempt),
+        allowCavity: Boolean(l.allowCavity),
+        children: (l.children ?? []).map((c) => ({
+          name: c.name,
+          thicknessMm: c.thicknessMm,
+          hatch: c.hatch,
+          materialId: c.materialId ?? null,
+          lambdaWmK: c.lambdaWmK ?? null,
+          thermalR: c.thermalR ?? null,
+          vaporMu: c.vaporMu ?? null,
+          vaporMuWet: c.vaporMuWet ?? null,
+          vaporSdM: c.vaporSdM ?? null,
+          hygroExempt: Boolean(c.hygroExempt),
+        })),
+      })),
+      climate: spec.climate ?? null,
+    });
+  }
+  return JSON.stringify({
+    mode,
+    category: spec.category,
+    coreType: spec.coreType,
+    coreDepthMm: spec.coreDepthMm,
+    studConfig: spec.studConfig,
+    spacingCm: spec.spacingCm,
+    faceABoards: spec.faceABoards.map((b) => ({ type: b.type, thicknessMm: b.thicknessMm })),
+    faceBBoards: spec.faceBBoards.map((b) => ({ type: b.type, thicknessMm: b.thicknessMm })),
+    insulationType: spec.insulationType,
+    insulationThicknessMm: spec.insulationThicknessMm,
+    insulationDensityKgM3: spec.insulationDensityKgM3,
+    doubleInsulation: Boolean(spec.doubleInsulation),
+    eifsThicknessMm: spec.eifsThicknessMm ?? 0,
+  });
+}
+
+function hasAnyExternalData(report: ExternalReportData | null): boolean {
+  if (!report) return false;
+  return Boolean(
+    report.therm.enabled ||
+      report.ditec.enabled ||
+      report.therm.imageDataUrl ||
+      report.therm.uFactorImageDataUrl ||
+      report.ditec.snippetImageDataUrl ||
+      report.ditec.previewImageDataUrl
+  );
+}
+
+async function waitForImageDecode(dataUrl: string | null): Promise<void> {
+  if (!dataUrl || typeof Image === 'undefined') return;
+  await new Promise<void>((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve();
+    img.onerror = () => resolve();
+    img.src = dataUrl;
+  });
+}
+
 export default function App() {
   const initialSharedSpec = useMemo(() => decodeSpecFromHash(window.location.hash), []);
   const [view, setView] = useState<AppView>('configurador');
@@ -118,9 +199,18 @@ export default function App() {
   const [isExternalModalOpen, setIsExternalModalOpen] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
+  const [externalClearedNotice, setExternalClearedNotice] = useState(false);
   const [showStartOverlay, setShowStartOverlay] = useState<boolean>(() => !initialSharedSpec);
   const [workspaceMode, setWorkspaceMode] = useState<'disenar' | 'proponer' | 'libres'>('disenar');
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
+  const [selectedPrintFire, setSelectedPrintFire] = useState<FireSolution | null>(null);
+  const [selectedPrintAcoustic, setSelectedPrintAcoustic] = useState<AcousticSolution | null>(null);
+  const [printFireCropUrl, setPrintFireCropUrl] = useState<string | null>(null);
+  const [printAcousticCropUrl, setPrintAcousticCropUrl] = useState<string | null>(null);
+  const [isPreparingPrintCrops, setIsPreparingPrintCrops] = useState(false);
+  const configSignature = useMemo(() => getAssemblyConfigSignature(spec), [spec]);
+  const prevConfigSignatureRef = useRef<string>(configSignature);
+  const skipNextExternalInvalidationRef = useRef(false);
   const leftPaneRef = useRef<HTMLElement>(null);
   const rightPaneRef = useRef<HTMLElement>(null);
   const defaultDocTitleRef = useRef<string>(document.title || 'Soluciones Constructivas');
@@ -131,6 +221,9 @@ export default function App() {
       const decoded = decodeSpecFromHash(window.location.hash);
       if (!decoded) return;
       setSpec(decoded);
+      setExternalReport(null);
+      setExternalClearedNotice(false);
+      setPrintTitle('');
       setSharedBannerName(decoded.name);
       setShowStartOverlay(false);
       setWorkspaceMode(decoded.mode === 'libres' ? 'libres' : 'disenar');
@@ -139,6 +232,32 @@ export default function App() {
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
+
+  useEffect(() => {
+    if (prevConfigSignatureRef.current === configSignature) return;
+    prevConfigSignatureRef.current = configSignature;
+
+    setSelectedPrintFire(null);
+    setSelectedPrintAcoustic(null);
+    setPrintFireCropUrl(null);
+    setPrintAcousticCropUrl(null);
+
+    if (skipNextExternalInvalidationRef.current) {
+      skipNextExternalInvalidationRef.current = false;
+      return;
+    }
+
+    if (externalReport) {
+      const hadData = hasAnyExternalData(externalReport);
+      if (externalReport.title && printTitle === externalReport.title) {
+        setPrintTitle('');
+      }
+      setExternalReport(null);
+      if (hadData) {
+        setExternalClearedNotice(true);
+      }
+    }
+  }, [configSignature, externalReport, printTitle]);
 
   const clearPrintFallbackTimer = () => {
     if (printFallbackTimerRef.current !== null) {
@@ -213,14 +332,55 @@ export default function App() {
     }
   };
 
-  const handleConfirmPrint = (title: string) => {
-    const cleanTitle = title.trim() || buildDefaultWallTitle(spec);
-    flushSync(() => {
-      setPrintTitle(cleanTitle);
-      setIsPrintModalOpen(false);
-      setPrintBlockedNotice(false);
-    });
-    triggerPrintWithTitle(cleanTitle, true);
+  const prepareAndTriggerPrint = async (
+    cleanTitle: string,
+    fireSol: FireSolution | null,
+    acousticSol: AcousticSolution | null
+  ) => {
+    if (spec.mode === 'libres' || (!fireSol && !acousticSol)) {
+      flushSync(() => {
+        setSelectedPrintFire(null);
+        setSelectedPrintAcoustic(null);
+        setPrintFireCropUrl(null);
+        setPrintAcousticCropUrl(null);
+        setPrintTitle(cleanTitle);
+        setIsPrintModalOpen(false);
+        setPrintBlockedNotice(false);
+      });
+      triggerPrintWithTitle(cleanTitle, true);
+      return;
+    }
+
+    setIsPreparingPrintCrops(true);
+    try {
+      const [fireCrop, acousticCrop] = await Promise.all([
+        fireSol ? extractFireSolutionCrop(fireSol).catch(() => null) : Promise.resolve(null),
+        acousticSol ? extractAcousticSolutionCrop(acousticSol).catch(() => null) : Promise.resolve(null),
+      ]);
+      await Promise.all([waitForImageDecode(fireCrop), waitForImageDecode(acousticCrop)]);
+
+      flushSync(() => {
+        setSelectedPrintFire(fireSol);
+        setSelectedPrintAcoustic(acousticSol);
+        setPrintFireCropUrl(fireCrop);
+        setPrintAcousticCropUrl(acousticCrop);
+        setPrintTitle(cleanTitle);
+        setIsPrintModalOpen(false);
+        setPrintBlockedNotice(false);
+      });
+
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      );
+      triggerPrintWithTitle(cleanTitle, true);
+    } finally {
+      setIsPreparingPrintCrops(false);
+    }
+  };
+
+  const handleConfirmPrint = (payload: PrintConfirmPayload) => {
+    const cleanTitle = payload.title.trim() || buildDefaultWallTitle(spec);
+    void prepareAndTriggerPrint(cleanTitle, payload.fireSolution, payload.acousticSolution);
   };
 
   const handleRetryPrint = () => {
@@ -237,6 +397,7 @@ export default function App() {
 
   const handleApplyExternalReport = (next: ExternalReportData | null) => {
     setExternalReport(next);
+    setExternalClearedNotice(false);
     if (next?.title) {
       setPrintTitle(next.title);
     }
@@ -247,6 +408,7 @@ export default function App() {
     const cleanTitle = next.title.trim() || buildDefaultWallTitle(spec);
     flushSync(() => {
       setExternalReport({ ...next, title: cleanTitle });
+      setExternalClearedNotice(false);
       setPrintTitle(cleanTitle);
       setIsExternalModalOpen(false);
       setPrintBlockedNotice(false);
@@ -258,6 +420,7 @@ export default function App() {
     const cloned = cloneExternalReport(next);
     flushSync(() => {
       setExternalReport(cloned);
+      setExternalClearedNotice(false);
       if (cloned?.title) {
         setPrintTitle(cloned.title);
       }
@@ -312,6 +475,16 @@ export default function App() {
   const acousticResults = useMemo(
     () => matchAcousticSolutions(spec, ACOUSTIC_SOLUTIONS),
     [spec]
+  );
+
+  const exactFireMatches = useMemo(
+    () => fireResults.filter((r) => r.level === 'exacta'),
+    [fireResults]
+  );
+
+  const exactAcousticMatches = useMemo(
+    () => acousticResults.filter((r) => r.level === 'exacta'),
+    [acousticResults]
   );
 
   const handleConfirmSave = (payload: {
@@ -471,13 +644,17 @@ export default function App() {
 
   const handleLoadSaved = (entry: SavedAssembly) => {
     const savedSpec = entry.spec;
-    setSpec({
+    const nextSpec: AssemblySpec = {
       ...savedSpec,
       faceABoards: savedSpec.faceABoards.map((b) => ({ ...b })),
       faceBBoards: savedSpec.faceBBoards.map((b) => ({ ...b })),
       freeLayers: savedSpec.freeLayers?.map((l) => cloneFreeLayer(l)),
-    });
+    };
+    skipNextExternalInvalidationRef.current =
+      getAssemblyConfigSignature(nextSpec) !== configSignature;
+    setSpec(nextSpec);
     setExternalReport(cloneExternalReport(entry.externalReport));
+    setExternalClearedNotice(false);
     setPrintTitle(entry.printTitle || entry.externalReport?.title || '');
     setWorkspaceMode(savedSpec.mode === 'libres' ? 'libres' : 'disenar');
     setShowStartOverlay(false);
@@ -953,6 +1130,22 @@ export default function App() {
                 </div>
               )}
 
+              {!hasActiveExternalReport && externalClearedNotice && (
+                <div className="no-print flex items-center justify-between gap-2 bg-amber-50/80 border border-amber-200 rounded-md px-3.5 py-2 text-[11px] text-amber-900">
+                  <span>
+                    Se eliminaron los respaldos externos (THERM / DITEC) porque cambió la configuración del elemento y perdieron validez.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setExternalClearedNotice(false)}
+                    aria-label="Cerrar aviso"
+                    className="p-0.5 text-amber-600 hover:text-amber-900 rounded shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               <SectionDiagram
                 spec={spec}
                 onRequestPrint={handleOpenPrintModal}
@@ -1064,6 +1257,10 @@ export default function App() {
                       spec={spec}
                       fireResults={fireResults}
                       acousticResults={acousticResults}
+                      selectedFireSolution={selectedPrintFire}
+                      selectedAcousticSolution={selectedPrintAcoustic}
+                      fireCropDataUrl={printFireCropUrl}
+                      acousticCropDataUrl={printAcousticCropUrl}
                       alwaysVisible={isPrintPreview}
                     />
                     <div className={isPrintPreview ? 'hidden' : 'print:hidden'}>
@@ -1236,7 +1433,24 @@ export default function App() {
         <PrintTitleModal
           spec={spec}
           initialTitle={printTitle}
-          onCancel={() => setIsPrintModalOpen(false)}
+          exactFireMatches={exactFireMatches}
+          exactAcousticMatches={exactAcousticMatches}
+          initialFireId={
+            selectedPrintFire?.id ??
+            (selectedProposalId?.startsWith('fire-')
+              ? selectedProposalId.slice(5)
+              : null)
+          }
+          initialAcousticId={
+            selectedPrintAcoustic?.id ??
+            (selectedProposalId?.startsWith('ac-')
+              ? selectedProposalId.slice(3)
+              : null)
+          }
+          isPreparingPrint={isPreparingPrintCrops}
+          onCancel={() => {
+            if (!isPreparingPrintCrops) setIsPrintModalOpen(false);
+          }}
           onConfirm={handleConfirmPrint}
         />
       )}
