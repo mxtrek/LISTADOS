@@ -254,3 +254,67 @@ export interface SavedAssembly {
   thermalRt?: number;
   sdTotalM?: number | 'inf' | null;
 }
+
+export type DitecCondensationStatus =
+  | 'auto'
+  | 'no_condensa'
+  | 'riesgo_moho'
+  | 'condensa'
+  | 'exento';
+
+export type ThermOverlayMode = 'split_v' | 'split_h' | 'blend';
+
+export interface ThermReportData {
+  enabled: boolean;
+  reportFileName?: string;
+  reportReference?: string;
+  uValue?: number | null;
+  rtValue?: number | null;
+  notes?: string;
+  imageDataUrl?: string;
+  imageRawDataUrl?: string;
+  imageFileName?: string;
+  autoCropEnabled?: boolean;
+  cropTrimPx?: number;
+  uFactorImageDataUrl?: string;
+  uFactorImageFileName?: string;
+  fitCalculatedOnly?: boolean;
+  overlayMode: ThermOverlayMode;
+  splitPct: number;
+  opacityPct: number;
+  scale: number;
+  scaleX: number;
+  scaleY: number;
+  offsetX: number;
+  offsetY: number;
+  flipX?: boolean;
+  tempMinC?: number | null;
+  tempMaxC?: number | null;
+}
+
+export interface DitecReportData {
+  enabled: boolean;
+  fileName?: string;
+  reference?: string;
+  previewImageDataUrl?: string;
+  snippetImageDataUrl?: string;
+  snippetCaption?: string;
+  pageCount?: number;
+  selectedPage?: number;
+  includeAttachment: boolean;
+  surfaceStatus: DitecCondensationStatus;
+  surfaceDetail?: string;
+  interstitialStatus: DitecCondensationStatus;
+  interstitialDetail?: string;
+  sdTotalText?: string;
+  notes?: string;
+}
+
+export interface ExternalReportData {
+  title: string;
+  projectName?: string;
+  authorNote?: string;
+  therm: ThermReportData;
+  ditec: DitecReportData;
+}
+

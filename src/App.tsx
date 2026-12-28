@@ -15,8 +15,10 @@ import {
 import type {
   AcousticSolution,
   AssemblySpec,
+  ExternalReportData,
   FireSolution,
   SavedAssembly,
+  ThermReportData,
 } from './types/assembly';
 import {
   LOGO_PATH,
@@ -38,6 +40,7 @@ import { SaveDetailModal } from './components/SaveDetailModal';
 import { PrintTitleModal, buildDefaultWallTitle } from './components/PrintTitleModal';
 import { PrintCatalogSummary } from './components/PrintCatalogSummary';
 import { ShareDetailModal } from './components/ShareDetailModal';
+import { ExternalReportModal } from './components/ExternalReportModal';
 import { decodeSpecFromHash } from './utils/shareLink';
 import { resolveFreeModeOptions } from './data/hygrothermal';
 
@@ -77,6 +80,8 @@ export default function App() {
   const [isPrintPreview, setIsPrintPreview] = useState(false);
   const [printBlockedNotice, setPrintBlockedNotice] = useState(false);
   const [printTitle, setPrintTitle] = useState('');
+  const [externalReport, setExternalReport] = useState<ExternalReportData | null>(null);
+  const [isExternalModalOpen, setIsExternalModalOpen] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const leftPaneRef = useRef<HTMLElement>(null);
   const rightPaneRef = useRef<HTMLElement>(null);
@@ -189,6 +194,40 @@ export default function App() {
     setPrintBlockedNotice(false);
     document.title = defaultDocTitleRef.current;
   };
+
+  const handleApplyExternalReport = (next: ExternalReportData | null) => {
+    setExternalReport(next);
+    if (next?.title) {
+      setPrintTitle(next.title);
+    }
+    setIsExternalModalOpen(false);
+  };
+
+  const handleApplyAndPrintExternalReport = (next: ExternalReportData) => {
+    const cleanTitle = next.title.trim() || buildDefaultWallTitle(spec);
+    flushSync(() => {
+      setExternalReport({ ...next, title: cleanTitle });
+      setPrintTitle(cleanTitle);
+      setIsExternalModalOpen(false);
+      setPrintBlockedNotice(false);
+    });
+    triggerPrintWithTitle(cleanTitle, true);
+  };
+
+  const handleThermOverlayChange = (patch: Partial<ThermReportData>) => {
+    setExternalReport((prev) =>
+      prev ? { ...prev, therm: { ...prev.therm, ...patch } } : prev
+    );
+  };
+
+  const hasActiveExternalReport = Boolean(
+    externalReport && (externalReport.therm.enabled || externalReport.ditec.enabled)
+  );
+  const hasDitecAnnexPage = Boolean(
+    externalReport?.ditec.enabled &&
+      externalReport.ditec.includeAttachment &&
+      externalReport.ditec.previewImageDataUrl
+  );
 
   const scrollPanesToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -560,10 +599,16 @@ export default function App() {
                   <div className="min-w-0">
                     <div className="font-mono text-[8.5px] font-semibold uppercase tracking-[0.14em] text-slate-500">
                       Ficha técnica · Solución constructiva
+                      {externalReport?.projectName ? ` · ${externalReport.projectName}` : ''}
                     </div>
                     <h1 className="font-display text-xl font-bold uppercase tracking-wide text-slate-900 leading-tight">
-                      {printTitle || buildDefaultWallTitle(spec)}
+                      {printTitle || externalReport?.title || buildDefaultWallTitle(spec)}
                     </h1>
+                    {externalReport?.authorNote && (
+                      <div className="text-[9px] text-slate-600 mt-0.5 leading-snug">
+                        {externalReport.authorNote}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="text-right shrink-0 font-mono text-[9px] text-slate-600 leading-snug">
@@ -583,9 +628,58 @@ export default function App() {
                 </div>
               </div>
 
+              {/* Compact active external report banner (screen only) */}
+              {hasActiveExternalReport && externalReport && (
+                <div className="no-print flex flex-wrap items-center justify-between gap-2 bg-blue-50/70 border border-blue-200 rounded-md px-3.5 py-2 text-[11px] text-blue-950">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                    <span className="font-semibold">Respaldos externos activos:</span>
+                    {externalReport.therm.enabled && (
+                      <span className="font-mono text-[10.5px] bg-white border border-blue-200 rounded px-1.5 py-0.5 text-blue-800">
+                        THERM
+                        {externalReport.therm.uValue
+                          ? ` U=${externalReport.therm.uValue.toFixed(2)}`
+                          : ''}
+                        {externalReport.therm.imageDataUrl ? ' + Térmica' : ''}
+                        {externalReport.therm.uFactorImageDataUrl ? ' + U-factor' : ''}
+                      </span>
+                    )}
+                    {externalReport.ditec.enabled && (
+                      <span className="font-mono text-[10.5px] bg-white border border-emerald-200 rounded px-1.5 py-0.5 text-emerald-800">
+                        DITEC
+                        {externalReport.ditec.fileName
+                          ? ` · ${externalReport.ditec.fileName}`
+                          : ''}
+                        {externalReport.ditec.snippetImageDataUrl ? ' + recorte' : ''}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsExternalModalOpen(true)}
+                      className="text-[11px] font-semibold text-blue-800 hover:underline cursor-pointer"
+                    >
+                      Editar externos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExternalReport(null)}
+                      aria-label="Quitar respaldos externos"
+                      className="p-0.5 text-blue-500 hover:text-blue-800 rounded cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <SectionDiagram
                 spec={spec}
                 onRequestPrint={handleOpenPrintModal}
+                onRequestExternalReport={() => setIsExternalModalOpen(true)}
+                hasExternalReport={hasActiveExternalReport}
+                thermOverlay={externalReport?.therm ?? null}
+                onThermOverlayChange={handleThermOverlayChange}
                 onFreeLayersChange={(nextLayers) =>
                   setSpec((prev) => ({ ...prev, mode: 'libres', freeLayers: nextLayers }))
                 }
@@ -600,12 +694,38 @@ export default function App() {
                       {opts.hygrothermalCalc && (
                         <HygrothermalPanel
                           spec={spec}
+                          externalReport={externalReport}
                           onClimateChange={(climate) =>
                             setSpec((prev) => ({ ...prev, climate }))
                           }
                           onApplySpec={(nextSpec) => setSpec(nextSpec)}
                         />
                       )}
+                      {!opts.hygrothermalCalc &&
+                        externalReport?.therm.enabled &&
+                        externalReport.therm.uFactorImageDataUrl && (
+                          <div className="border border-blue-200 rounded-md bg-white overflow-hidden print-avoid-break">
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-blue-50/60 border-b border-blue-200 text-[10.5px] print:px-2 print:py-0.5 print:text-[8.5px]">
+                              <span className="font-semibold text-blue-900">
+                                Respaldo ventana U-factor · THERM
+                              </span>
+                              <span className="font-mono text-slate-600">
+                                {externalReport.therm.uValue
+                                  ? `U = ${externalReport.therm.uValue.toFixed(3)} W/m²K`
+                                  : externalReport.therm.reportReference ||
+                                    externalReport.therm.uFactorImageFileName ||
+                                    'Captura de respaldo'}
+                              </span>
+                            </div>
+                            <div className="p-2 flex items-center justify-center bg-slate-50/50 print:p-1.5">
+                              <img
+                                src={externalReport.therm.uFactorImageDataUrl}
+                                alt="Respaldo ventana U-factor de THERM"
+                                className="max-w-full max-h-56 object-contain rounded border border-slate-200 bg-white print:max-h-[48mm]"
+                              />
+                            </div>
+                          </div>
+                        )}
                       {showCatalog && (
                         <>
                           <PrintCatalogSummary
@@ -636,6 +756,30 @@ export default function App() {
                 }
                 return (
                   <>
+                    {externalReport?.therm.enabled &&
+                      externalReport.therm.uFactorImageDataUrl && (
+                        <div className="border border-blue-200 rounded-md bg-white overflow-hidden print-avoid-break">
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-blue-50/60 border-b border-blue-200 text-[10.5px] print:px-2 print:py-0.5 print:text-[8.5px]">
+                            <span className="font-semibold text-blue-900">
+                              Respaldo ventana U-factor · THERM
+                            </span>
+                            <span className="font-mono text-slate-600">
+                              {externalReport.therm.uValue
+                                ? `U = ${externalReport.therm.uValue.toFixed(3)} W/m²K`
+                                : externalReport.therm.reportReference ||
+                                  externalReport.therm.uFactorImageFileName ||
+                                  'Captura de respaldo'}
+                            </span>
+                          </div>
+                          <div className="p-2 flex items-center justify-center bg-slate-50/50 print:p-1.5">
+                            <img
+                              src={externalReport.therm.uFactorImageDataUrl}
+                              alt="Respaldo ventana U-factor de THERM"
+                              className="max-w-full max-h-56 object-contain rounded border border-slate-200 bg-white print:max-h-[48mm]"
+                            />
+                          </div>
+                        </div>
+                      )}
                     <PrintCatalogSummary
                       spec={spec}
                       fireResults={fireResults}
@@ -679,6 +823,91 @@ export default function App() {
                   </div>
                 </div>
               </div>
+
+              {/* Optional Page 2: External DITEC PDF annex sheet (print & preview only) */}
+              {hasDitecAnnexPage && externalReport && (
+                <div
+                  className={`${
+                    isPrintPreview
+                      ? 'flex flex-col gap-3 mt-6 pt-6 border-t-2 border-dashed border-slate-300'
+                      : 'hidden print:flex'
+                  } print-annex-page`}
+                >
+                  <div className="flex items-center justify-between gap-4 pb-2 border-b-2 border-slate-900">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={LOGO_PATH}
+                        alt="MAS — Max Ampuero Simpson"
+                        className="w-10 h-10 object-contain shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-mono text-[8.5px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                          Anexo de respaldo · Planilla DITEC de condensaciones
+                        </div>
+                        <h2 className="font-display text-lg font-bold uppercase tracking-wide text-slate-900 leading-tight truncate">
+                          {printTitle || externalReport.title || buildDefaultWallTitle(spec)}
+                        </h2>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 font-mono text-[8.5px] text-slate-600 leading-snug">
+                      <div className="font-semibold text-slate-900">
+                        Página 2 de 2
+                      </div>
+                      <div>{externalReport.ditec.fileName || 'Planilla DITEC'}</div>
+                      {(externalReport.ditec.pageCount ?? 1) > 1 && (
+                        <div>Pág. PDF: {externalReport.ditec.selectedPage ?? 1}</div>
+                      )}
+                    </div>
+                  </div>
+
+                  {(externalReport.ditec.reference ||
+                    externalReport.ditec.surfaceDetail ||
+                    externalReport.ditec.interstitialDetail) && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[9px] text-slate-700 font-mono bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5">
+                      {externalReport.ditec.reference && (
+                        <span>
+                          <strong className="text-slate-900">Ref.:</strong>{' '}
+                          {externalReport.ditec.reference}
+                        </span>
+                      )}
+                      {externalReport.ditec.surfaceDetail && (
+                        <span>
+                          <strong className="text-slate-900">Superficial:</strong>{' '}
+                          {externalReport.ditec.surfaceDetail}
+                        </span>
+                      )}
+                      {externalReport.ditec.interstitialDetail && (
+                        <span>
+                          <strong className="text-slate-900">Intersticial:</strong>{' '}
+                          {externalReport.ditec.interstitialDetail}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex-1 flex items-center justify-center border border-slate-200 rounded bg-white p-2 min-h-0">
+                    <img
+                      src={externalReport.ditec.previewImageDataUrl}
+                      alt="Planilla DITEC de condensaciones"
+                      className="max-w-full max-h-[215mm] object-contain mx-auto"
+                    />
+                  </div>
+
+                  <div className="flex items-end justify-between gap-4 pt-2 border-t-2 border-slate-900 print-sheet-footer">
+                    <div className="leading-snug">
+                      <div className="font-display text-xs font-bold tracking-wide text-slate-900">
+                        MAX AMPUERO SIMPSON · ARQUITECTO · ASESOR SUSTENTABLE
+                      </div>
+                      <div className="font-mono text-[8px] text-slate-500">
+                        CES | CVS | CEV | MINERGIE | ENV SP
+                      </div>
+                    </div>
+                    <div className="text-right font-mono text-[8px] text-slate-500">
+                      Anexo externo adjunto · Res. Ex. 1802 / NCh 1973
+                    </div>
+                  </div>
+                </div>
+              )}
             </section>
           </div>
         )}
@@ -730,6 +959,16 @@ export default function App() {
         <ShareDetailModal
           spec={shareSpec}
           onClose={() => setShareSpec(null)}
+        />
+      )}
+
+      {isExternalModalOpen && (
+        <ExternalReportModal
+          spec={spec}
+          initialData={externalReport}
+          onCancel={() => setIsExternalModalOpen(false)}
+          onApply={handleApplyExternalReport}
+          onApplyAndPrint={handleApplyAndPrintExternalReport}
         />
       )}
     </div>

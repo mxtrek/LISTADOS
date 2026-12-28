@@ -9,7 +9,12 @@ import {
   RotateCcw,
   Thermometer,
 } from 'lucide-react';
-import type { AssemblySpec, HygrothermalClimate } from '../types/assembly';
+import type {
+  AssemblySpec,
+  DitecCondensationStatus,
+  ExternalReportData,
+  HygrothermalClimate,
+} from '../types/assembly';
 import { formatSdM, formatVaporMu } from '../data/ditecMaterials';
 import {
   DEFAULT_CLIMATE,
@@ -34,6 +39,7 @@ interface HygrothermalPanelProps {
   spec: AssemblySpec;
   onClimateChange: (next: HygrothermalClimate) => void;
   onApplySpec?: (next: AssemblySpec) => void;
+  externalReport?: ExternalReportData | null;
 }
 
 const RES_1802_PDF = `${import.meta.env.BASE_URL}assets/aistudio/Condiciones-de-Calculos-Condensacion_Res.-Ex.-1802_b647e515.pdf`;
@@ -241,6 +247,7 @@ export function HygrothermalPanel({
   spec,
   onClimateChange,
   onApplySpec,
+  externalReport = null,
 }: HygrothermalPanelProps) {
   const climate = resolveClimate(spec);
   const [zoneFilter, setZoneFilter] = useState<'TODAS' | ThermalZoneCode>('TODAS');
@@ -251,13 +258,39 @@ export function HygrothermalPanel({
     [spec, climate]
   );
 
+  // External THERM override for U and Rt
+  const activeTherm =
+    externalReport?.therm.enabled &&
+    externalReport.therm.uValue !== null &&
+    externalReport.therm.uValue !== undefined &&
+    externalReport.therm.uValue > 0
+      ? externalReport.therm
+      : null;
+  const effectiveU = activeTherm?.uValue ?? result.u;
+  const effectiveRt = activeTherm?.uValue
+    ? activeTherm.rtValue && activeTherm.rtValue > 0
+      ? activeTherm.rtValue
+      : 1 / activeTherm.uValue
+    : result.rt;
+
+  // External DITEC condensation override
+  const activeDitec = externalReport?.ditec.enabled ? externalReport.ditec : null;
+  const ditecSurfOverride: DitecCondensationStatus =
+    activeDitec && activeDitec.surfaceStatus !== 'auto'
+      ? activeDitec.surfaceStatus
+      : 'auto';
+  const ditecIntOverride: DitecCondensationStatus =
+    activeDitec && activeDitec.interstitialStatus !== 'auto'
+      ? activeDitec.interstitialStatus
+      : 'auto';
+
   const locationInfo = findCityOrMacro(climate.cityId);
   const selectedCity = locationInfo.city;
   const zoneReq = selectedCity ? OGUC_ZONE_MAP[selectedCity.zone] : null;
-  const meetsOgucU = zoneReq ? result.u <= zoneReq.maxUMuro : null;
+  const meetsOgucU = zoneReq ? effectiveU <= zoneReq.maxUMuro : null;
   const ppda = useMemo(
-    () => evaluatePpdaRequirement(spec, climate.cityId, result.u),
-    [spec, climate.cityId, result.u]
+    () => evaluatePpdaRequirement(spec, climate.cityId, effectiveU),
+    [spec, climate.cityId, effectiveU]
   );
   const failsAnyThermalReq = meetsOgucU === false || ppda?.meets === false;
   const hasAnyHygroIssue =
@@ -380,47 +413,59 @@ export function HygrothermalPanel({
     onClimateChange({ ...DEFAULT_CLIMATE });
   };
 
-  const surfaceStatus = result.surface.hasCondensation
-    ? {
-        label: 'Condensa',
-        color: 'text-red-700',
-        bg: 'border-red-200 bg-red-50/40',
-        icon: AlertTriangle,
-      }
-    : result.surface.hasMoldRisk
-    ? {
-        label: 'Riesgo moho',
-        color: 'text-amber-700',
-        bg: 'border-amber-200 bg-amber-50/40',
-        icon: AlertTriangle,
-      }
-    : {
-        label: 'No condensa',
-        color: 'text-emerald-700',
-        bg: 'border-slate-200 bg-white',
-        icon: CheckCircle2,
-      };
+  const statusMeta = (
+    status: Exclude<DitecCondensationStatus, 'auto'>
+  ) => {
+    switch (status) {
+      case 'condensa':
+        return {
+          label: 'Condensa',
+          color: 'text-red-700',
+          bg: 'border-red-200 bg-red-50/40',
+          icon: AlertTriangle,
+        };
+      case 'riesgo_moho':
+        return {
+          label: 'Riesgo moho',
+          color: 'text-amber-700',
+          bg: 'border-amber-200 bg-amber-50/40',
+          icon: AlertTriangle,
+        };
+      case 'exento':
+        return {
+          label: 'Exento',
+          color: 'text-slate-700',
+          bg: 'border-slate-200 bg-slate-50',
+          icon: CheckCircle2,
+        };
+      case 'no_condensa':
+      default:
+        return {
+          label: 'No condensa',
+          color: 'text-emerald-700',
+          bg: 'border-slate-200 bg-white',
+          icon: CheckCircle2,
+        };
+    }
+  };
 
-  const interstitialStatus = result.interstitialExempt
-    ? {
-        label: 'Exento',
-        color: 'text-slate-700',
-        bg: 'border-slate-200 bg-slate-50',
-        icon: CheckCircle2,
-      }
-    : result.hasInterstitialCondensation
-    ? {
-        label: 'Condensa',
-        color: 'text-red-700',
-        bg: 'border-red-200 bg-red-50/40',
-        icon: AlertTriangle,
-      }
-    : {
-        label: 'No condensa',
-        color: 'text-emerald-700',
-        bg: 'border-slate-200 bg-white',
-        icon: CheckCircle2,
-      };
+  const surfaceStatus =
+    ditecSurfOverride !== 'auto'
+      ? statusMeta(ditecSurfOverride)
+      : result.surface.hasCondensation
+      ? statusMeta('condensa')
+      : result.surface.hasMoldRisk
+      ? statusMeta('riesgo_moho')
+      : statusMeta('no_condensa');
+
+  const interstitialStatus =
+    ditecIntOverride !== 'auto'
+      ? statusMeta(ditecIntOverride)
+      : result.interstitialExempt
+      ? statusMeta('exento')
+      : result.hasInterstitialCondensation
+      ? statusMeta('condensa')
+      : statusMeta('no_condensa');
 
   const SurfaceIcon = surfaceStatus.icon;
   const InterstitialIcon = interstitialStatus.icon;
@@ -447,18 +492,32 @@ export function HygrothermalPanel({
         {/* KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 print:grid-cols-4 print:gap-1.5">
           <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5 print:px-2.5 print:py-1.5 print:border-slate-300">
-            <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-500 print:text-[9.5px]">
-              Resistencia térmica (Rt)
+            <div className="flex items-center justify-between gap-1 font-display text-xs font-bold uppercase tracking-wider text-slate-500 print:text-[9.5px]">
+              <span>Resistencia térmica (Rt)</span>
+              {activeTherm && (
+                <span className="font-mono text-[8.5px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1 py-0.2">
+                  THERM
+                </span>
+              )}
             </div>
             <div className="mt-1 flex items-baseline gap-1.5 print:mt-0.5">
               <span className="font-mono text-lg font-semibold text-slate-900 tabular-nums print:text-sm">
-                {result.rt.toFixed(2)}
+                {effectiveRt.toFixed(2)}
               </span>
               <span className="font-mono text-[11px] text-slate-500 print:text-[9px]">m²K/W</span>
             </div>
             <div className="font-mono text-[10px] text-slate-500 mt-0.5 print:text-[8.5px]">
-              Rsi {result.rsi.toFixed(2)} · Rse {result.rse.toFixed(2)}
-              {zoneReq ? ` · mín. ${zoneReq.minRtMuro.toFixed(2)}` : ''}
+              {activeTherm ? (
+                <>
+                  Interno {result.rt.toFixed(2)} · corr. 1/U THERM
+                  {zoneReq ? ` · mín. ${zoneReq.minRtMuro.toFixed(2)}` : ''}
+                </>
+              ) : (
+                <>
+                  Rsi {result.rsi.toFixed(2)} · Rse {result.rse.toFixed(2)}
+                  {zoneReq ? ` · mín. ${zoneReq.minRtMuro.toFixed(2)}` : ''}
+                </>
+              )}
             </div>
           </div>
 
@@ -466,17 +525,29 @@ export function HygrothermalPanel({
             className={`border rounded-md px-3.5 py-2.5 print:px-2.5 print:py-1.5 ${
               failsAnyThermalReq
                 ? 'border-amber-200 bg-amber-50/35'
+                : activeTherm
+                ? 'border-blue-300 bg-blue-50/25'
                 : 'border-slate-200 bg-white print:border-slate-300'
             }`}
           >
-            <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-500 print:text-[9.5px]">
-              Valor U
+            <div className="flex items-center justify-between gap-1 font-display text-xs font-bold uppercase tracking-wider text-slate-500 print:text-[9.5px]">
+              <span>Valor U</span>
+              {activeTherm && (
+                <span className="font-mono text-[8.5px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1 py-0.2">
+                  THERM
+                </span>
+              )}
             </div>
             <div className="mt-1 flex items-baseline gap-1.5 print:mt-0.5">
               <span className="font-mono text-lg font-semibold text-slate-900 tabular-nums print:text-sm">
-                {result.u.toFixed(2)}
+                {effectiveU.toFixed(2)}
               </span>
               <span className="font-mono text-[11px] text-slate-500 print:text-[9px]">W/m²K</span>
+              {activeTherm && (
+                <span className="font-mono text-[9.5px] text-slate-500 line-through print:text-[8px]">
+                  {result.u.toFixed(2)}
+                </span>
+              )}
             </div>
             <div
               className={`text-[10px] font-medium mt-0.5 print:text-[8.5px] ${
@@ -489,6 +560,8 @@ export function HygrothermalPanel({
             >
               {zoneReq
                 ? `Zona ${zoneReq.zone}: ${meetsOgucU ? 'Cumple' : 'Excede'} U máx. ${zoneReq.maxUMuro.toFixed(2)}`
+                : activeTherm
+                ? activeTherm.reportReference || 'Transmitancia corregida THERM'
                 : 'Transmitancia térmica (1/Rt)'}
             </div>
             {ppda && (
@@ -506,30 +579,49 @@ export function HygrothermalPanel({
           <div className={`border rounded-md px-3.5 py-2.5 print:px-2.5 print:py-1.5 ${surfaceStatus.bg}`}>
             <div className="flex items-center justify-between gap-1 font-display text-xs font-bold uppercase tracking-wider text-slate-500 print:text-[9.5px]">
               <span>Cond. superficial</span>
-              <SurfaceIcon className={`w-3.5 h-3.5 shrink-0 print:w-3 print:h-3 ${surfaceStatus.color}`} />
+              <div className="flex items-center gap-1 shrink-0">
+                {ditecSurfOverride !== 'auto' && (
+                  <span className="font-mono text-[8.5px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-1">
+                    DITEC
+                  </span>
+                )}
+                <SurfaceIcon className={`w-3.5 h-3.5 shrink-0 print:w-3 print:h-3 ${surfaceStatus.color}`} />
+              </div>
             </div>
             <div className={`mt-1 font-display text-lg font-bold leading-tight print:mt-0.5 print:text-sm ${surfaceStatus.color}`}>
               {surfaceStatus.label}
             </div>
             <div className="font-mono text-[10px] text-slate-600 mt-0.5 tabular-nums print:text-[8.5px]">
-              Tsi {result.surface.tsiC.toFixed(1)}°C · HRsi {result.surface.hrsiPct.toFixed(0)}% · fRsi{' '}
-              {result.surface.fRsi.toFixed(2)}
+              {ditecSurfOverride !== 'auto'
+                ? activeDitec?.surfaceDetail || activeDitec?.reference || 'Según PDF planilla DITEC'
+                : `Tsi ${result.surface.tsiC.toFixed(1)}°C · HRsi ${result.surface.hrsiPct.toFixed(0)}% · fRsi ${result.surface.fRsi.toFixed(2)}`}
             </div>
-            <div className="font-mono text-[10px] text-slate-500 tabular-nums print:text-[8.5px]">
-              T rocío int. {result.tDewIntC.toFixed(1)}°C
+            <div className="font-mono text-[10px] text-slate-500 tabular-nums print:text-[8.5px] truncate">
+              {ditecSurfOverride !== 'auto'
+                ? activeDitec?.fileName || 'Referencia externa DITEC'
+                : `T rocío int. ${result.tDewIntC.toFixed(1)}°C`}
             </div>
           </div>
 
           <div className={`border rounded-md px-3.5 py-2.5 print:px-2.5 print:py-1.5 ${interstitialStatus.bg}`}>
             <div className="flex items-center justify-between gap-1 font-display text-xs font-bold uppercase tracking-wider text-slate-500 print:text-[9.5px]">
               <span>Cond. intersticial</span>
-              <InterstitialIcon className={`w-3.5 h-3.5 shrink-0 print:w-3 print:h-3 ${interstitialStatus.color}`} />
+              <div className="flex items-center gap-1 shrink-0">
+                {ditecIntOverride !== 'auto' && (
+                  <span className="font-mono text-[8.5px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-1">
+                    DITEC
+                  </span>
+                )}
+                <InterstitialIcon className={`w-3.5 h-3.5 shrink-0 print:w-3 print:h-3 ${interstitialStatus.color}`} />
+              </div>
             </div>
             <div className={`mt-1 font-display text-lg font-bold leading-tight print:mt-0.5 print:text-sm ${interstitialStatus.color}`}>
               {interstitialStatus.label}
             </div>
             <div className="font-mono text-[10px] text-slate-600 mt-0.5 tabular-nums print:text-[8.5px]">
-              {result.interstitialExempt
+              {ditecIntOverride !== 'auto'
+                ? activeDitec?.interstitialDetail || activeDitec?.reference || 'Según PDF planilla DITEC'
+                : result.interstitialExempt
                 ? 'Barrera interior μ=∞ (Res. 1802 §1.3)'
                 : result.hasInterstitialCondensation
                 ? `${result.condensingInterfaces.length} ${
@@ -537,11 +629,102 @@ export function HygrothermalPanel({
                   }`
                 : 'Sin planos con Pv > Psat'}
             </div>
-            <div className="font-mono text-[10px] text-slate-500 tabular-nums print:text-[8.5px]">
-              Sd total = {result.sdTotalM !== null ? `${formatSdM(result.sdTotalM)} m` : '—'}
+            <div className="font-mono text-[10px] text-slate-500 tabular-nums print:text-[8.5px] truncate">
+              Sd total ={' '}
+              {activeDitec?.sdTotalText?.trim()
+                ? activeDitec.sdTotalText.trim()
+                : result.sdTotalM !== null
+                ? `${formatSdM(result.sdTotalM)} m`
+                : '—'}
             </div>
           </div>
         </div>
+
+        {/* External report reference strip (THERM & DITEC) */}
+        {(activeTherm ||
+          activeDitec ||
+          (externalReport?.therm.enabled && externalReport.therm.uFactorImageDataUrl)) && (
+          <div className="space-y-2 print:space-y-1.5 print-avoid-break">
+            {(activeTherm || activeDitec) && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded border border-blue-200 bg-blue-50/45 text-[10.5px] text-slate-700 print:text-[8.5px] print:px-2.5 print:py-1">
+                {activeTherm && (
+                  <span>
+                    <strong className="text-blue-900">THERM:</strong>{' '}
+                    {activeTherm.reportReference || activeTherm.reportFileName || 'Corrección térmica aplicada'}
+                    {activeTherm.notes ? ` — ${activeTherm.notes}` : ''}
+                    {activeTherm.reportFileName ? ` (${activeTherm.reportFileName})` : ''}
+                  </span>
+                )}
+                {activeTherm && activeDitec && <span className="text-slate-400">·</span>}
+                {activeDitec && (
+                  <span>
+                    <strong className="text-emerald-900">DITEC:</strong>{' '}
+                    {activeDitec.reference || 'Planilla condensaciones'}
+                    {activeDitec.fileName ? ` (${activeDitec.fileName})` : ''}
+                    {activeDitec.includeAttachment && activeDitec.previewImageDataUrl
+                      ? ' · Anexo pág. 2'
+                      : ''}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {((externalReport?.therm.enabled && externalReport.therm.uFactorImageDataUrl) ||
+              (activeDitec?.snippetImageDataUrl)) && (
+              <div
+                className={`grid grid-cols-1 gap-2 print:gap-1.5 ${
+                  externalReport?.therm.enabled &&
+                  externalReport.therm.uFactorImageDataUrl &&
+                  activeDitec?.snippetImageDataUrl
+                    ? 'md:grid-cols-2 print:grid-cols-2'
+                    : ''
+                }`}
+              >
+                {externalReport?.therm.enabled && externalReport.therm.uFactorImageDataUrl && (
+                  <div className="border border-blue-200 rounded-md bg-white overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1 bg-blue-50/60 border-b border-blue-200 text-[10.5px] print:px-2 print:py-0.5 print:text-[8.5px]">
+                      <span className="font-semibold text-blue-900">
+                        Respaldo ventana U-factor · THERM
+                      </span>
+                      <span className="font-mono text-slate-600">
+                        {activeTherm?.uValue
+                          ? `U = ${activeTherm.uValue.toFixed(3)} W/m²K · Rt = ${effectiveRt.toFixed(2)}`
+                          : externalReport.therm.reportReference || 'Captura'}
+                      </span>
+                    </div>
+                    <div className="p-2 flex items-center justify-center bg-slate-50/50 print:p-1">
+                      <img
+                        src={externalReport.therm.uFactorImageDataUrl}
+                        alt="Respaldo ventana U-factor de THERM"
+                        className="max-w-full max-h-52 object-contain rounded border border-slate-200 bg-white print:max-h-[42mm]"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {activeDitec?.snippetImageDataUrl && (
+                  <div className="border border-emerald-200 rounded-md bg-white overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1 bg-emerald-50/60 border-b border-emerald-200 text-[10.5px] print:px-2 print:py-0.5 print:text-[8.5px]">
+                      <span className="font-semibold text-emerald-900">
+                        Respaldo condensación · DITEC
+                      </span>
+                      <span className="font-mono text-slate-600">
+                        {activeDitec.snippetCaption || activeDitec.fileName || 'Recorte PDF'}
+                      </span>
+                    </div>
+                    <div className="p-2 flex items-center justify-center bg-slate-50/50 print:p-1">
+                      <img
+                        src={activeDitec.snippetImageDataUrl}
+                        alt="Recorte resultado condensación planilla DITEC"
+                        className="max-w-full max-h-52 object-contain rounded border border-slate-200 bg-white print:max-h-[42mm]"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Automatic PPDA Puerto Aysén verification banner (Art. 18, Tabla N° 11) */}
         {ppda && (

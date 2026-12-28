@@ -5,12 +5,22 @@ import {
   ChevronRight,
   Copy,
   Download,
+  FilePlus2,
+  Flame,
+  FlipHorizontal2,
   MoveVertical,
   Printer,
   RotateCcw,
   SlidersHorizontal,
 } from 'lucide-react';
-import type { AssemblySpec, BoardLayer, FreeLayer, FreeLayerHatch } from '../types/assembly';
+import type {
+  AssemblySpec,
+  BoardLayer,
+  FreeLayer,
+  FreeLayerHatch,
+  ThermOverlayMode,
+  ThermReportData,
+} from '../types/assembly';
 import {
   BOARD_MAP,
   CORE_MAP,
@@ -30,6 +40,10 @@ interface SectionDiagramProps {
   spec: AssemblySpec;
   onFreeLayersChange?: (next: FreeLayer[]) => void;
   onRequestPrint?: () => void;
+  onRequestExternalReport?: () => void;
+  hasExternalReport?: boolean;
+  thermOverlay?: ThermReportData | null;
+  onThermOverlayChange?: (patch: Partial<ThermReportData>) => void;
 }
 
 function getHatchUrl(hatchKey: string): { fill: string; stroke: string } {
@@ -74,11 +88,20 @@ function coreVisualWidth(
   return Math.max(66, Math.min(210, effectiveMm * 1.25));
 }
 
-export function SectionDiagram({ spec, onFreeLayersChange, onRequestPrint }: SectionDiagramProps) {
+export function SectionDiagram({
+  spec,
+  onFreeLayersChange,
+  onRequestPrint,
+  onRequestExternalReport,
+  hasExternalReport = false,
+  thermOverlay = null,
+  onThermOverlayChange,
+}: SectionDiagramProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [showHatchOptions, setShowHatchOptions] = useState(false);
   const [showVerticalOptions, setShowVerticalOptions] = useState(false);
+  const [showThermOptions, setShowThermOptions] = useState(true);
   const [insulationHatchScale, setInsulationHatchScale] = useState(1);
   const [coreHatchScale, setCoreHatchScale] = useState(1);
   const [boardHatchScale, setBoardHatchScale] = useState(1);
@@ -1058,6 +1081,290 @@ export function SectionDiagram({ spec, onFreeLayersChange, onRequestPrint }: Sec
 
   const coreCalloutX = coreStartX + corePx / 2;
 
+  // Composite HATCH + THERM overlay geometry
+  const isExemptFreeLayer = (layer: FreeLayer) =>
+    Boolean(layer.hygroExempt || layer.hatch === 'quadro_40x25');
+  const visibleFreeRects = isFreeMode ? freeLayerRects.filter((r) => r.w > 0) : [];
+  const calcFreeRects = visibleFreeRects.filter((r) => !isExemptFreeLayer(r.layer));
+  const exemptFreeRects = visibleFreeRects.filter((r) => isExemptFreeLayer(r.layer));
+  const hasExemptLayers = isFreeMode && exemptFreeRects.length > 0 && calcFreeRects.length > 0;
+
+  const calcStartX = hasExemptLayers ? Math.min(...calcFreeRects.map((r) => r.x)) : startX;
+  const calcEndX = hasExemptLayers ? Math.max(...calcFreeRects.map((r) => r.x2)) : endX;
+  const calcWidthPx = Math.max(12, calcEndX - calcStartX);
+  const calcMm = isFreeMode
+    ? Math.round(calcFreeRects.reduce((s, r) => s + Math.max(0, r.layer.thicknessMm), 0) * 10) / 10
+    : totalMm;
+  const exemptMm = isFreeMode
+    ? Math.round(exemptFreeRects.reduce((s, r) => s + Math.max(0, r.layer.thicknessMm), 0) * 10) / 10
+    : 0;
+
+  const thermFitCalcOnly = hasExemptLayers && thermOverlay?.fitCalculatedOnly !== false;
+  const thermBaseX = thermFitCalcOnly ? calcStartX : startX;
+  const thermBaseEndX = thermFitCalcOnly ? calcEndX : endX;
+  const thermBaseW = Math.max(12, thermBaseEndX - thermBaseX);
+
+  const hasThermImage = Boolean(thermOverlay?.enabled && thermOverlay.imageDataUrl);
+  const thermMode: ThermOverlayMode = thermOverlay?.overlayMode ?? 'split_v';
+  const thermSplitPct = Math.max(5, Math.min(95, thermOverlay?.splitPct ?? 50));
+  const thermOpacity = Math.max(0.05, Math.min(1, (thermOverlay?.opacityPct ?? 72) / 100));
+  const thermSplitY = wallTopY + (wallHeight * thermSplitPct) / 100;
+  const thermSplitX = thermBaseX + (thermBaseW * thermSplitPct) / 100;
+  const thermCenterX = thermBaseX + thermBaseW / 2;
+  const thermCenterY = wallTopY + wallHeight / 2;
+  const thermSx =
+    (thermOverlay?.scale ?? 1) *
+    (thermOverlay?.scaleX ?? 1) *
+    (thermOverlay?.flipX ? -1 : 1);
+  const thermSy = (thermOverlay?.scale ?? 1) * (thermOverlay?.scaleY ?? 1);
+  const thermOx = thermOverlay?.offsetX ?? 0;
+  const thermOy = thermOverlay?.offsetY ?? 0;
+  const thermTransform = `translate(${(thermCenterX + thermOx).toFixed(2)} ${(
+    thermCenterY + thermOy
+  ).toFixed(2)}) scale(${thermSx.toFixed(3)} ${thermSy.toFixed(3)}) translate(${(
+    -thermCenterX
+  ).toFixed(2)} ${(-thermCenterY).toFixed(2)})`;
+
+  const renderThermOverlayInWall = () => {
+    if (!hasThermImage || !thermOverlay?.imageDataUrl) return null;
+    return (
+      <g clipPath="url(#therm-region-clip)">
+        <rect
+          x={thermBaseX}
+          y={coreY - 2}
+          width={thermBaseW}
+          height={coreH + 4}
+          fill="#0f172a"
+          fillOpacity={thermMode === 'blend' ? 0 : 0.08}
+        />
+        <image
+          href={thermOverlay.imageDataUrl}
+          x={thermBaseX}
+          y={wallTopY}
+          width={thermBaseW}
+          height={wallHeight}
+          preserveAspectRatio="none"
+          opacity={thermMode === 'blend' ? thermOpacity : 1}
+          transform={thermTransform}
+        />
+      </g>
+    );
+  };
+
+  const renderThermAnnotations = () => {
+    if (!hasThermImage || !thermOverlay) return null;
+    const hasTemps =
+      (thermOverlay.tempMinC !== null && thermOverlay.tempMinC !== undefined) ||
+      (thermOverlay.tempMaxC !== null && thermOverlay.tempMaxC !== undefined);
+    const barW = 92;
+    const barX = vbWidth - barW - 18;
+    const barY = wallBottomY + 54;
+
+    return (
+      <g pointerEvents="none">
+        {thermMode === 'split_v' && (
+          <>
+            <line
+              x1={thermBaseX - 8}
+              y1={thermSplitY}
+              x2={thermBaseEndX + (thermFitCalcOnly ? 2 : 8)}
+              y2={thermSplitY}
+              stroke="#ffffff"
+              strokeWidth={2.4}
+              strokeOpacity={0.9}
+            />
+            <line
+              x1={thermBaseX - 8}
+              y1={thermSplitY}
+              x2={thermBaseEndX + (thermFitCalcOnly ? 2 : 8)}
+              y2={thermSplitY}
+              stroke="#0f172a"
+              strokeWidth={1.15}
+              strokeDasharray="4 2.5"
+            />
+            <rect
+              x={endX + 11}
+              y={thermSplitY - 13}
+              width={36}
+              height={10.5}
+              rx={2}
+              fill="#f1f5f9"
+              stroke="#94a3b8"
+              strokeWidth={0.6}
+            />
+            <text
+              x={endX + 29}
+              y={thermSplitY - 5.2}
+              textAnchor="middle"
+              fontSize={6.5}
+              fontFamily="IBM Plex Mono, monospace"
+              fontWeight={700}
+              fill="#334155"
+            >
+              HATCH
+            </text>
+            <rect
+              x={endX + 11}
+              y={thermSplitY + 2.5}
+              width={36}
+              height={10.5}
+              rx={2}
+              fill="#eff6ff"
+              stroke="#2563eb"
+              strokeWidth={0.6}
+            />
+            <text
+              x={endX + 29}
+              y={thermSplitY + 10.3}
+              textAnchor="middle"
+              fontSize={6.5}
+              fontFamily="IBM Plex Mono, monospace"
+              fontWeight={700}
+              fill="#1d4ed8"
+            >
+              THERM
+            </text>
+          </>
+        )}
+        {thermMode === 'split_h' && (
+          <>
+            <line
+              x1={thermSplitX}
+              y1={wallTopY - 8}
+              x2={thermSplitX}
+              y2={wallBottomY + 8}
+              stroke="#ffffff"
+              strokeWidth={2.4}
+              strokeOpacity={0.9}
+            />
+            <line
+              x1={thermSplitX}
+              y1={wallTopY - 8}
+              x2={thermSplitX}
+              y2={wallBottomY + 8}
+              stroke="#0f172a"
+              strokeWidth={1.15}
+              strokeDasharray="4 2.5"
+            />
+            <text
+              x={thermSplitX - 4}
+              y={wallBottomY + 15}
+              textAnchor="end"
+              fontSize={6.5}
+              fontFamily="IBM Plex Mono, monospace"
+              fontWeight={700}
+              fill="#334155"
+            >
+              HATCH
+            </text>
+            <text
+              x={thermSplitX + 4}
+              y={wallBottomY + 15}
+              textAnchor="start"
+              fontSize={6.5}
+              fontFamily="IBM Plex Mono, monospace"
+              fontWeight={700}
+              fill="#1d4ed8"
+            >
+              THERM
+            </text>
+          </>
+        )}
+        {thermFitCalcOnly && (
+          <>
+            {calcStartX > startX + 0.5 && (
+              <line
+                x1={calcStartX}
+                y1={thermMode === 'split_v' ? thermSplitY : wallTopY - 3}
+                x2={calcStartX}
+                y2={wallBottomY + 3}
+                stroke="#1d4ed8"
+                strokeWidth={1}
+                strokeDasharray="3 2"
+                strokeOpacity={0.85}
+              />
+            )}
+            {calcEndX < endX - 0.5 && (
+              <line
+                x1={calcEndX}
+                y1={thermMode === 'split_v' ? thermSplitY : wallTopY - 3}
+                x2={calcEndX}
+                y2={wallBottomY + 3}
+                stroke="#1d4ed8"
+                strokeWidth={1}
+                strokeDasharray="3 2"
+                strokeOpacity={0.85}
+              />
+            )}
+            {exemptFreeRects.map((ex) => (
+              <text
+                key={`ex-tag-${ex.layer.id}`}
+                x={ex.mid}
+                y={wallBottomY + 11}
+                textAnchor="middle"
+                fontSize={5.8}
+                fontFamily="IBM Plex Mono, monospace"
+                fill="#64748b"
+              >
+                exento
+              </text>
+            ))}
+          </>
+        )}
+        {hasTemps && (
+          <g>
+            <rect
+              x={barX}
+              y={barY}
+              width={barW}
+              height={7}
+              rx={1.5}
+              fill="url(#therm-legend-grad)"
+              stroke="#64748b"
+              strokeWidth={0.5}
+            />
+            <text
+              x={barX}
+              y={barY - 3}
+              textAnchor="start"
+              fontSize={6.8}
+              fontFamily="IBM Plex Mono, monospace"
+              fontWeight={600}
+              fill="#334155"
+            >
+              {thermOverlay.tempMinC !== null && thermOverlay.tempMinC !== undefined
+                ? `${thermOverlay.tempMinC.toFixed(1)}°C`
+                : 'T mín.'}
+            </text>
+            <text
+              x={barX + barW}
+              y={barY - 3}
+              textAnchor="end"
+              fontSize={6.8}
+              fontFamily="IBM Plex Mono, monospace"
+              fontWeight={600}
+              fill="#b91c1c"
+            >
+              {thermOverlay.tempMaxC !== null && thermOverlay.tempMaxC !== undefined
+                ? `${thermOverlay.tempMaxC.toFixed(1)}°C`
+                : 'T máx.'}
+            </text>
+            <text
+              x={barX + barW / 2}
+              y={barY + 16}
+              textAnchor="middle"
+              fontSize={6.5}
+              fontFamily="IBM Plex Mono, monospace"
+              fill="#64748b"
+            >
+              Escala térmica THERM
+            </text>
+          </g>
+        )}
+      </g>
+    );
+  };
+
   return (
     <div className="bg-white border border-slate-200 rounded-md overflow-hidden print-card print:border-slate-300">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 print:px-3 print:py-1 print:border-slate-300">
@@ -1111,6 +1418,24 @@ export function SectionDiagram({ spec, onFreeLayersChange, onRequestPrint }: Sec
             <Printer className="w-3.5 h-3.5" />
             Imprimir
           </button>
+          {onRequestExternalReport && (
+            <button
+              type="button"
+              onClick={onRequestExternalReport}
+              title="Crear ficha imprimible agregando reporte THERM (U e imagen térmica) y PDF de planilla DITEC de condensaciones"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold border rounded whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                hasExternalReport
+                  ? 'text-blue-800 bg-blue-50 border-blue-300 hover:bg-blue-100'
+                  : 'text-white bg-blue-700 border-blue-700 hover:bg-blue-800'
+              }`}
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+              <span>Ficha con externos</span>
+              {hasExternalReport && (
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -1265,6 +1590,277 @@ export function SectionDiagram({ spec, onFreeLayersChange, onRequestPrint }: Sec
             </div>
           )}
         </div>
+
+        {hasThermImage && thermOverlay && onThermOverlayChange && (
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowThermOptions((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-2 px-4 py-2 text-left text-blue-900 bg-blue-50/50 hover:bg-blue-50 transition-colors cursor-pointer"
+              aria-expanded={showThermOptions}
+            >
+              <span className="inline-flex items-center gap-2">
+                {showThermOptions ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-blue-600" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-blue-600" />
+                )}
+                <Flame className="w-3.5 h-3.5 text-blue-700" />
+                <span className="font-semibold">Ajustar imagen térmica THERM en el detalle</span>
+              </span>
+              <span className="font-mono text-[10.5px] text-blue-700">
+                {thermMode === 'split_v'
+                  ? `Arriba/Abajo · ${thermSplitPct}%`
+                  : thermMode === 'split_h'
+                  ? `Izq./Der. · ${thermSplitPct}%`
+                  : `Superpuesto · ${thermOverlay.opacityPct}%`}
+              </span>
+            </button>
+
+            {showThermOptions && (
+              <div className="px-4 pb-3 pt-2 pl-9 bg-blue-50/20 border-t border-blue-100 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded border border-slate-300 overflow-hidden bg-white">
+                    {(
+                      [
+                        { id: 'split_v', label: 'Arriba / Abajo' },
+                        { id: 'split_h', label: 'Izq. / Der.' },
+                        { id: 'blend', label: 'Superpuesto' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => onThermOverlayChange({ overlayMode: m.id })}
+                        className={`px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                          thermMode === m.id
+                            ? 'bg-blue-700 text-white'
+                            : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onThermOverlayChange({ flipX: !thermOverlay.flipX })}
+                    className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border cursor-pointer ${
+                      thermOverlay.flipX
+                        ? 'bg-blue-50 text-blue-800 border-blue-300'
+                        : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <FlipHorizontal2 className="w-3 h-3" />
+                    Espejo H
+                  </button>
+
+                  {hasExemptLayers && (
+                    <div className="inline-flex rounded border border-slate-300 overflow-hidden bg-white">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onThermOverlayChange({
+                            fitCalculatedOnly: true,
+                            scale: 1,
+                            scaleX: 1,
+                            scaleY: 1,
+                            offsetX: 0,
+                            offsetY: 0,
+                          })
+                        }
+                        className={`px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                          thermFitCalcOnly
+                            ? 'bg-emerald-700 text-white'
+                            : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                        title={`Ajustar la imagen solo al ancho calculado (${calcMm} mm), excluyendo ${exemptMm} mm de capas exentas`}
+                      >
+                        Sin exentos ({calcMm} mm)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onThermOverlayChange({
+                            fitCalculatedOnly: false,
+                            scale: 1,
+                            scaleX: 1,
+                            scaleY: 1,
+                            offsetX: 0,
+                            offsetY: 0,
+                          })
+                        }
+                        className={`px-2 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                          !thermFitCalcOnly
+                            ? 'bg-slate-700 text-white'
+                            : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        Todo ({totalMm} mm)
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onThermOverlayChange({
+                        fitCalculatedOnly: hasExemptLayers ? true : thermOverlay.fitCalculatedOnly,
+                        scale: 1,
+                        scaleX: 1,
+                        scaleY: 1,
+                        offsetX: 0,
+                        offsetY: 0,
+                        splitPct: 50,
+                        opacityPct: 72,
+                        flipX: false,
+                      })
+                    }
+                    className="ml-auto inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-blue-800 bg-white border border-blue-300 rounded hover:bg-blue-50 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Auto-calzar
+                  </button>
+                </div>
+
+                {hasExemptLayers && (
+                  <div className="text-[10.5px] text-slate-600">
+                    {thermFitCalcOnly ? (
+                      <>
+                        Calzado automáticamente en <strong className="text-emerald-800">{calcMm} mm</strong> de capas calculadas (se excluyen <strong>{exemptMm} mm</strong> de revestimiento/cámara exenta que no aparecen en THERM).
+                      </>
+                    ) : (
+                      <>
+                        Ajustado sobre el espesor total del muro (<strong>{totalMm} mm</strong>), incluyendo capas exentas.
+                      </>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-2 text-[11px]">
+                  {thermMode === 'blend' ? (
+                    <label className="space-y-0.5 text-slate-700">
+                      <div className="flex justify-between">
+                        <span>Opacidad</span>
+                        <span className="font-mono text-slate-500">{thermOverlay.opacityPct}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={10}
+                        max={100}
+                        step={2}
+                        value={thermOverlay.opacityPct}
+                        onChange={(e) =>
+                          onThermOverlayChange({ opacityPct: Number(e.target.value) })
+                        }
+                        className="w-full h-1.5 accent-blue-700 cursor-pointer"
+                      />
+                    </label>
+                  ) : (
+                    <label className="space-y-0.5 text-slate-700">
+                      <div className="flex justify-between">
+                        <span>Corte hatch</span>
+                        <span className="font-mono text-slate-500">{thermSplitPct}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={5}
+                        max={95}
+                        step={1}
+                        value={thermSplitPct}
+                        onChange={(e) =>
+                          onThermOverlayChange({ splitPct: Number(e.target.value) })
+                        }
+                        className="w-full h-1.5 accent-blue-700 cursor-pointer"
+                      />
+                    </label>
+                  )}
+
+                  <label className="space-y-0.5 text-slate-700">
+                    <div className="flex justify-between">
+                      <span>Escala</span>
+                      <span className="font-mono text-slate-500">{(thermOverlay.scale ?? 1).toFixed(2)}×</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={2.4}
+                      step={0.02}
+                      value={thermOverlay.scale ?? 1}
+                      onChange={(e) => onThermOverlayChange({ scale: Number(e.target.value) })}
+                      className="w-full h-1.5 accent-blue-700 cursor-pointer"
+                    />
+                  </label>
+
+                  <label className="space-y-0.5 text-slate-700">
+                    <div className="flex justify-between">
+                      <span>Ancho (X)</span>
+                      <span className="font-mono text-slate-500">{(thermOverlay.scaleX ?? 1).toFixed(2)}×</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={2.0}
+                      step={0.02}
+                      value={thermOverlay.scaleX ?? 1}
+                      onChange={(e) => onThermOverlayChange({ scaleX: Number(e.target.value) })}
+                      className="w-full h-1.5 accent-blue-700 cursor-pointer"
+                    />
+                  </label>
+
+                  <label className="space-y-0.5 text-slate-700">
+                    <div className="flex justify-between">
+                      <span>Alto (Y)</span>
+                      <span className="font-mono text-slate-500">{(thermOverlay.scaleY ?? 1).toFixed(2)}×</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={2.0}
+                      step={0.02}
+                      value={thermOverlay.scaleY ?? 1}
+                      onChange={(e) => onThermOverlayChange({ scaleY: Number(e.target.value) })}
+                      className="w-full h-1.5 accent-blue-700 cursor-pointer"
+                    />
+                  </label>
+
+                  <label className="space-y-0.5 text-slate-700">
+                    <div className="flex justify-between">
+                      <span>Despl. X</span>
+                      <span className="font-mono text-slate-500">{thermOx}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-200}
+                      max={200}
+                      step={1}
+                      value={thermOx}
+                      onChange={(e) => onThermOverlayChange({ offsetX: Number(e.target.value) })}
+                      className="w-full h-1.5 accent-blue-700 cursor-pointer"
+                    />
+                  </label>
+
+                  <label className="space-y-0.5 text-slate-700">
+                    <div className="flex justify-between">
+                      <span>Despl. Y</span>
+                      <span className="font-mono text-slate-500">{thermOy}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-150}
+                      max={150}
+                      step={1}
+                      value={thermOy}
+                      onChange={(e) => onThermOverlayChange({ offsetY: Number(e.target.value) })}
+                      className="w-full h-1.5 accent-blue-700 cursor-pointer"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="drafting-grid p-3 overflow-x-auto print:p-1.5 print:overflow-visible">
@@ -1386,6 +1982,37 @@ export function SectionDiagram({ spec, onFreeLayersChange, onRequestPrint }: Sec
             <clipPath id="wall-break-clip">
               <polygon points={formatPts(clipPolygonPts)} />
             </clipPath>
+            <clipPath id="therm-region-clip">
+              {thermMode === 'split_v' ? (
+                <rect
+                  x={thermBaseX}
+                  y={thermSplitY}
+                  width={thermBaseW}
+                  height={Math.max(0, coreY + coreH + 4 - thermSplitY)}
+                />
+              ) : thermMode === 'split_h' ? (
+                <rect
+                  x={thermSplitX}
+                  y={coreY - 4}
+                  width={Math.max(0, thermBaseEndX - thermSplitX)}
+                  height={coreH + 8}
+                />
+              ) : (
+                <rect
+                  x={thermBaseX}
+                  y={coreY - 2}
+                  width={thermBaseW}
+                  height={coreH + 4}
+                />
+              )}
+            </clipPath>
+            <linearGradient id="therm-legend-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#1d4ed8" />
+              <stop offset="25%" stopColor="#06b6d4" />
+              <stop offset="50%" stopColor="#22c55e" />
+              <stop offset="75%" stopColor="#facc15" />
+              <stop offset="100%" stopColor="#dc2626" />
+            </linearGradient>
           </defs>
 
           {/* Subtle center axis */}
@@ -2161,7 +2788,9 @@ export function SectionDiagram({ spec, onFreeLayersChange, onRequestPrint }: Sec
                     });
                   })()
                 )}
+                {renderThermOverlayInWall()}
               </g>
+              {renderThermAnnotations()}
 
               {/* Top callout leader lines for free layers (non-crossing orthogonal staircases, accurate material anchors, no C1/C2 prefix) */}
               {(() => {
@@ -2634,6 +3263,14 @@ export function SectionDiagram({ spec, onFreeLayersChange, onRequestPrint }: Sec
                   </text>
                 </g>
               )}
+
+              {/* Composite THERM overlay for catalog mode */}
+              {hasThermImage && (
+                <g clipPath="url(#wall-break-clip)">
+                  {renderThermOverlayInWall()}
+                </g>
+              )}
+              {renderThermAnnotations()}
 
               {/* Core top label */}
               <text

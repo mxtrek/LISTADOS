@@ -118,4 +118,16 @@
     background-image: none !important;
     background-color: #ffffff !important;
   }
+
+  .print-annex-page {
+    display: flex !important;
+    flex-direction: column !important;
+    page-break-before: always !important;
+    break-before: page !important;
+    min-height: 256mm !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
 }
