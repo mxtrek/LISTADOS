@@ -1,15 +1,18 @@
-import { useState, type DragEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   ArrowDown,
   ArrowLeftRight,
   ArrowUp,
   Copy,
+  FileUp,
   GripVertical,
   Layers,
   Plus,
   RotateCcw,
   Trash2,
 } from 'lucide-react';
+import { parseDxfR12, type DxfParseResult } from '../utils/dxfR12Parser';
+import { DxfImportModal } from './DxfImportModal';
 import type {
   AdjacentBoundary,
   AssemblyMode,
@@ -74,6 +77,10 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
   const [dragItem, setDragItem] = useState<FreeLayerRef | null>(null);
   const [hoverSlot, setHoverSlot] = useState<{ layerId: string; position: 'before' | 'after' } | null>(null);
   const [hoverCavity, setHoverCavity] = useState<({ cavityId: string } & CavityDropCheck) | null>(null);
+  const dxfInputRef = useRef<HTMLInputElement>(null);
+  const [dxfParsed, setDxfParsed] = useState<DxfParseResult | null>(null);
+  const [dxfLoadId, setDxfLoadId] = useState(0);
+  const [dxfReadError, setDxfReadError] = useState<string | null>(null);
 
   const mode: AssemblyMode = spec.mode === 'libres' ? 'libres' : 'listados';
   const freeModeOptions = resolveFreeModeOptions(spec);
@@ -86,6 +93,42 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
 
   const update = <K extends keyof AssemblySpec>(key: K, value: AssemblySpec[K]) => {
     onChange({ ...spec, [key]: value });
+  };
+
+  const handleDxfFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setDxfReadError(null);
+    try {
+      const content = await file.text();
+      const parsed = parseDxfR12(content, file.name);
+      setDxfLoadId((id) => id + 1);
+      setDxfParsed(parsed);
+    } catch {
+      setDxfReadError('No se pudo leer el archivo DXF seleccionado.');
+    }
+  };
+
+  const handleConfirmDxfImport = (payload: {
+    freeLayers: FreeLayer[];
+    category: WallCategory;
+    heatFlow: HeatFlowDirection;
+    adjacentBoundary: AdjacentBoundary;
+  }) => {
+    onChange({
+      ...spec,
+      mode: 'libres',
+      category: payload.category,
+      freeLayers: payload.freeLayers,
+      freeModeOptions: {
+        ...freeModeOptions,
+        heatFlow: payload.heatFlow,
+        adjacentBoundary: payload.adjacentBoundary,
+      },
+    });
+    setDxfParsed(null);
+    setDxfReadError(null);
   };
 
   const handleModeChange = (nextMode: AssemblyMode) => {
@@ -875,7 +918,24 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                   : 'De Cara A (Interior · Rsi) a Cara B (Exterior · Rse). Sin límite de capas.'}
               </p>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <input
+                ref={dxfInputRef}
+                type="file"
+                accept=".dxf,.DXF"
+                onChange={handleDxfFileChange}
+                className="hidden"
+                aria-label="Seleccionar archivo DXF R12"
+              />
+              <button
+                type="button"
+                onClick={() => dxfInputRef.current?.click()}
+                title="Importar detalle desde un archivo DXF versión 12 (polígonos cerrados por layer)"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded hover:bg-emerald-100 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileUp className="w-3 h-3" />
+                Importar DXF
+              </button>
               <button
                 type="button"
                 onClick={() => updateFreeLayers([...freeLayers].reverse())}
@@ -897,6 +957,12 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
               </button>
             </div>
           </div>
+
+          {dxfReadError && (
+            <div className="px-2.5 py-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded">
+              {dxfReadError}
+            </div>
+          )}
 
           {freeLayers.length === 0 ? (
             <p className="text-xs text-slate-400 italic py-4 text-center border border-dashed border-slate-200 rounded">
@@ -1782,6 +1848,16 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
           </div>
         </div>
       </div>
+      )}
+
+      {dxfParsed && (
+        <DxfImportModal
+          key={dxfLoadId}
+          parsed={dxfParsed}
+          onClose={() => setDxfParsed(null)}
+          onPickAnotherFile={() => dxfInputRef.current?.click()}
+          onConfirmImport={handleConfirmDxfImport}
+        />
       )}
     </div>
   );
