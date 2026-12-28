@@ -120,6 +120,7 @@ function getAssemblyConfigSignature(spec: AssemblySpec): string {
         vaporSdM: l.vaporSdM ?? null,
         hygroExempt: Boolean(l.hygroExempt),
         allowCavity: Boolean(l.allowCavity),
+        spacingCm: l.spacingCm ?? null,
         children: (l.children ?? []).map((c) => ({
           name: c.name,
           thicknessMm: c.thicknessMm,

@@ -7,18 +7,22 @@ export interface OgucThermalZoneReq {
   minRtMuro: number; // m²K/W
   maxUMuroEquip: number; // W/m²K — Tabla 10 (Educación, Salud, Hoteles)
   minRtMuroEquip: number; // m²K/W
+  maxUTech: number; // W/m²K — Tabla 1 y Tabla 10 (Techumbre)
+  minRtTech: number; // m²K/W
+  maxUPisoVent: number; // W/m²K — Tabla 1 y Tabla 10 (Piso ventilado)
+  minRtPisoVent: number; // m²K/W
 }
 
 export const OGUC_THERMAL_ZONES_2025: OgucThermalZoneReq[] = [
-  { zone: 'A', label: 'Zona A', maxUMuro: 2.1, minRtMuro: 0.48, maxUMuroEquip: 2.0, minRtMuroEquip: 0.5 },
-  { zone: 'B', label: 'Zona B', maxUMuro: 0.8, minRtMuro: 1.25, maxUMuroEquip: 0.8, minRtMuroEquip: 1.25 },
-  { zone: 'C', label: 'Zona C', maxUMuro: 0.8, minRtMuro: 1.25, maxUMuroEquip: 0.8, minRtMuroEquip: 1.25 },
-  { zone: 'D', label: 'Zona D', maxUMuro: 0.8, minRtMuro: 1.25, maxUMuroEquip: 0.8, minRtMuroEquip: 1.25 },
-  { zone: 'E', label: 'Zona E', maxUMuro: 0.6, minRtMuro: 1.67, maxUMuroEquip: 0.6, minRtMuroEquip: 1.67 },
-  { zone: 'F', label: 'Zona F', maxUMuro: 0.45, minRtMuro: 2.22, maxUMuroEquip: 0.45, minRtMuroEquip: 2.22 },
-  { zone: 'G', label: 'Zona G', maxUMuro: 0.4, minRtMuro: 2.5, maxUMuroEquip: 0.4, minRtMuroEquip: 2.5 },
-  { zone: 'H', label: 'Zona H', maxUMuro: 0.3, minRtMuro: 3.33, maxUMuroEquip: 0.3, minRtMuroEquip: 3.33 },
-  { zone: 'I', label: 'Zona I', maxUMuro: 0.35, minRtMuro: 2.86, maxUMuroEquip: 0.35, minRtMuroEquip: 2.86 },
+  { zone: 'A', label: 'Zona A', maxUMuro: 2.1, minRtMuro: 0.48, maxUMuroEquip: 2.0, minRtMuroEquip: 0.5, maxUTech: 0.84, minRtTech: 1.19, maxUPisoVent: 3.6, minRtPisoVent: 0.28 },
+  { zone: 'B', label: 'Zona B', maxUMuro: 0.8, minRtMuro: 1.25, maxUMuroEquip: 0.8, minRtMuroEquip: 1.25, maxUTech: 0.47, minRtTech: 2.13, maxUPisoVent: 0.7, minRtPisoVent: 1.43 },
+  { zone: 'C', label: 'Zona C', maxUMuro: 0.8, minRtMuro: 1.25, maxUMuroEquip: 0.8, minRtMuroEquip: 1.25, maxUTech: 0.47, minRtTech: 2.13, maxUPisoVent: 0.87, minRtPisoVent: 1.15 },
+  { zone: 'D', label: 'Zona D', maxUMuro: 0.8, minRtMuro: 1.25, maxUMuroEquip: 0.8, minRtMuroEquip: 1.25, maxUTech: 0.38, minRtTech: 2.63, maxUPisoVent: 0.6, minRtPisoVent: 1.67 },
+  { zone: 'E', label: 'Zona E', maxUMuro: 0.6, minRtMuro: 1.67, maxUMuroEquip: 0.6, minRtMuroEquip: 1.67, maxUTech: 0.33, minRtTech: 3.03, maxUPisoVent: 0.6, minRtPisoVent: 1.67 },
+  { zone: 'F', label: 'Zona F', maxUMuro: 0.45, minRtMuro: 2.22, maxUMuroEquip: 0.45, minRtMuroEquip: 2.22, maxUTech: 0.28, minRtTech: 3.57, maxUPisoVent: 0.5, minRtPisoVent: 2.0 },
+  { zone: 'G', label: 'Zona G', maxUMuro: 0.4, minRtMuro: 2.5, maxUMuroEquip: 0.4, minRtMuroEquip: 2.5, maxUTech: 0.28, minRtTech: 3.57, maxUPisoVent: 0.39, minRtPisoVent: 2.56 },
+  { zone: 'H', label: 'Zona H', maxUMuro: 0.3, minRtMuro: 3.33, maxUMuroEquip: 0.3, minRtMuroEquip: 3.33, maxUTech: 0.25, minRtTech: 4.0, maxUPisoVent: 0.32, minRtPisoVent: 3.13 },
+  { zone: 'I', label: 'Zona I', maxUMuro: 0.35, minRtMuro: 2.86, maxUMuroEquip: 0.35, minRtMuroEquip: 2.86, maxUTech: 0.25, minRtTech: 4.0, maxUPisoVent: 0.32, minRtPisoVent: 3.13 },
 ];
 
 export const OGUC_ZONE_MAP: Record<ThermalZoneCode, OgucThermalZoneReq> = OGUC_THERMAL_ZONES_2025.reduce(
@@ -859,12 +863,20 @@ export interface PpdaWallRequirement {
   lightMaxU: number;
   lightMinRt: number;
   lightMinR100: number;
+  techMaxU: number;
+  techMinRt: number;
+  techMinR100: number;
+  pisoVentMaxU: number;
+  pisoVentMinRt: number;
+  pisoVentMinR100: number;
 }
 
 /**
  * Proyecto PPDA Puerto Aysén — Artículo 18, Tabla N° 11 y Tabla N° 12 (Folio 1265–1266).
+ * Techo: U máx. 0,20 / Rt mín. 5,00 / R100 mín. 500.
  * Muro pesado: hormigón armado, albañilerías y similares.
  * Muro liviano: tabiquería de madera, entramado de perfiles metálicos, paneles SIP y similares.
+ * Piso ventilado: U máx. 0,32 / Rt mín. 3,13 / R100 mín. 313.
  */
 export const PPDA_AYSEN_REQUIREMENT: PpdaWallRequirement = {
   cityIds: ['i_aysen'],
@@ -877,4 +889,10 @@ export const PPDA_AYSEN_REQUIREMENT: PpdaWallRequirement = {
   lightMaxU: 0.25,
   lightMinRt: 4.0,
   lightMinR100: 400,
+  techMaxU: 0.2,
+  techMinRt: 5.0,
+  techMinR100: 500,
+  pisoVentMaxU: 0.32,
+  pisoVentMinRt: 3.13,
+  pisoVentMinR100: 313,
 };

@@ -367,7 +367,7 @@ export function SaveDetailModal({
                         : 'bg-red-50/60 border-red-200 text-red-800'
                     }`}
                   >
-                    <strong>{ppda.programName}</strong> ({ppda.wallMass.label}): U máx.{' '}
+                    <strong>{ppda.programName}</strong> ({ppda.elementLabel}): U máx.{' '}
                     <span className="font-mono">{ppda.maxU.toFixed(2)}</span> W/m²K —{' '}
                     <strong>{ppda.meets ? 'Cumple' : 'No cumple'}</strong>
                   </div>

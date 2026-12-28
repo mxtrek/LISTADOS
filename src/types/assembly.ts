@@ -117,6 +117,7 @@ export interface FreeLayer {
   vaporSdM?: number | null;
   hygroExempt?: boolean;
   allowCavity?: boolean;
+  spacingCm?: number;
   children?: FreeLayer[];
 }
 

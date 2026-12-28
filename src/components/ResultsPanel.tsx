@@ -31,6 +31,7 @@ import {
   LOSCAT_CHAPTER_INDEX,
   estimateThermalPerformance,
 } from '../data/thermalReference';
+import { getOgucLimitsForElement } from '../data/hygrothermal';
 import { formatSdM, formatVaporMu } from '../data/ditecMaterials';
 import { levelLabelEs } from '../utils/matcher';
 
@@ -1004,7 +1005,7 @@ export function ResultsPanel({
 
             <div>
               <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800 mb-2">
-                Referencia OGUC Art. 4.1.10 por zona térmica
+                Referencia OGUC Art. 4.1.10 por zona térmica · {thermal.elementLabel}
               </h3>
               <div className="overflow-x-auto border border-slate-200 rounded">
                 <table className="w-full text-xs">
@@ -1018,15 +1019,16 @@ export function ResultsPanel({
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {CHILE_THERMAL_ZONES.map((z) => {
-                      const ok = thermal.u <= z.maxUMuro;
+                      const lim = getOgucLimitsForElement(z, thermal.elementType);
+                      const ok = thermal.u <= lim.maxU;
                       return (
                         <tr key={z.zone} className="hover:bg-slate-50/70">
                           <td className="px-3 py-2 font-medium text-slate-800">{z.label}</td>
                           <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">
-                            {z.maxUMuro.toFixed(1)}
+                            {lim.maxU.toFixed(2)}
                           </td>
                           <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">
-                            {z.minRtMuro.toFixed(2)}
+                            {lim.minRt.toFixed(2)}
                           </td>
                           <td className="px-3 py-2 text-right font-medium">
                             <span className={ok ? 'text-emerald-700' : 'text-amber-700'}>

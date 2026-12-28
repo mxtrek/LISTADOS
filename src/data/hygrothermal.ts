@@ -7,7 +7,13 @@ import type {
   HygrothermalClimate,
   WallCategory,
 } from '../types/assembly';
+import { getEffectiveSpacingCm, isHorizontalCategory } from './catalogOptions';
 import { getAirCavityResistance, getLayerSdM } from './ditecMaterials';
+import {
+  getFramingGeometry,
+  solveHeterogeneousAssembly,
+  type HeterogeneousLayerSpec,
+} from '../utils/heterogeneousThermal';
 import {
   LEGACY_CITY_ID_MAP,
   PPDA_AYSEN_REQUIREMENT,
@@ -16,6 +22,7 @@ import {
   RES_1802_INDOOR_DEFAULTS,
   RES_1802_MACROZONAS,
   type ClimateCityPreset,
+  type OgucThermalZoneReq,
 } from './res1802Cities';
 
 export type { ClimateCityPreset };
@@ -163,6 +170,80 @@ export function findCityOrMacro(cityId: string): {
   return { kind: 'custom', label: 'Personalizada' };
 }
 
+export type ThermalElementType = 'muro' | 'techumbre' | 'piso_ventilado';
+
+export interface ThermalElementInfo {
+  type: ThermalElementType;
+  label: string;
+  shortLabel: string;
+}
+
+/**
+ * Classifies an assembly as techumbre (horizontal with exterior above / ascending heat flow),
+ * piso ventilado (horizontal with exterior below / descending heat flow), or muro.
+ */
+export function resolveThermalElementType(spec: AssemblySpec): ThermalElementInfo {
+  const surf = resolveSurfaceResistances(spec);
+  const isHoriz =
+    isHorizontalCategory(spec.category) ||
+    surf.heatFlow === 'ascendente' ||
+    surf.heatFlow === 'descendente';
+
+  if (isHoriz && surf.adjacentBoundary === 'exterior') {
+    if (surf.heatFlow === 'descendente') {
+      return {
+        type: 'piso_ventilado',
+        label: 'Piso ventilado',
+        shortLabel: 'Piso vent.',
+      };
+    }
+    if (surf.heatFlow === 'ascendente') {
+      return {
+        type: 'techumbre',
+        label: 'Techumbre',
+        shortLabel: 'Techumbre',
+      };
+    }
+  }
+
+  return {
+    type: 'muro',
+    label: 'Muros perimetrales',
+    shortLabel: 'Muro',
+  };
+}
+
+export function getOgucLimitsForElement(
+  zoneReq: Pick<
+    OgucThermalZoneReq,
+    'maxUMuro' | 'minRtMuro' | 'maxUTech' | 'minRtTech' | 'maxUPisoVent' | 'minRtPisoVent'
+  >,
+  elementType: ThermalElementType
+): { maxU: number; minRt: number; label: string; shortLabel: string } {
+  if (elementType === 'techumbre') {
+    return {
+      maxU: zoneReq.maxUTech,
+      minRt: zoneReq.minRtTech,
+      label: 'Techumbre',
+      shortLabel: 'Techumbre',
+    };
+  }
+  if (elementType === 'piso_ventilado') {
+    return {
+      maxU: zoneReq.maxUPisoVent,
+      minRt: zoneReq.minRtPisoVent,
+      label: 'Piso ventilado',
+      shortLabel: 'Piso vent.',
+    };
+  }
+  return {
+    maxU: zoneReq.maxUMuro,
+    minRt: zoneReq.minRtMuro,
+    label: 'Muros perimetrales',
+    shortLabel: 'Muro',
+  };
+}
+
 export interface WallMassClassification {
   kind: 'liviano' | 'pesado';
   label: 'Muro liviano' | 'Muro pesado';
@@ -173,6 +254,9 @@ export interface PpdaCompliance {
   programName: string;
   reference: string;
   pdfFile: string;
+  elementType: ThermalElementType;
+  elementLabel: string;
+  elementReason: string;
   wallMass: WallMassClassification;
   maxU: number;
   minRt: number;
@@ -234,18 +318,45 @@ export function evaluatePpdaRequirement(
   const mapped = LEGACY_CITY_ID_MAP[cityId] ?? cityId;
   if (!PPDA_AYSEN_REQUIREMENT.cityIds.includes(mapped)) return null;
 
+  const element = resolveThermalElementType(spec);
   const wallMass = classifyWallMass(spec);
-  const isLight = wallMass.kind === 'liviano';
-  const maxU = isLight ? PPDA_AYSEN_REQUIREMENT.lightMaxU : PPDA_AYSEN_REQUIREMENT.heavyMaxU;
-  const minRt = isLight ? PPDA_AYSEN_REQUIREMENT.lightMinRt : PPDA_AYSEN_REQUIREMENT.heavyMinRt;
-  const minR100 = isLight
-    ? PPDA_AYSEN_REQUIREMENT.lightMinR100
-    : PPDA_AYSEN_REQUIREMENT.heavyMinR100;
+
+  let maxU: number;
+  let minRt: number;
+  let minR100: number;
+  let elementLabel: string;
+  let elementReason: string;
+
+  if (element.type === 'techumbre') {
+    maxU = PPDA_AYSEN_REQUIREMENT.techMaxU;
+    minRt = PPDA_AYSEN_REQUIREMENT.techMinRt;
+    minR100 = PPDA_AYSEN_REQUIREMENT.techMinR100;
+    elementLabel = 'Techumbre';
+    elementReason = 'Elemento horizontal con exterior arriba (Tabla N° 11 y N° 12)';
+  } else if (element.type === 'piso_ventilado') {
+    maxU = PPDA_AYSEN_REQUIREMENT.pisoVentMaxU;
+    minRt = PPDA_AYSEN_REQUIREMENT.pisoVentMinRt;
+    minR100 = PPDA_AYSEN_REQUIREMENT.pisoVentMinR100;
+    elementLabel = 'Piso ventilado';
+    elementReason = 'Elemento horizontal con exterior abajo (Tabla N° 11 y N° 12)';
+  } else {
+    const isLight = wallMass.kind === 'liviano';
+    maxU = isLight ? PPDA_AYSEN_REQUIREMENT.lightMaxU : PPDA_AYSEN_REQUIREMENT.heavyMaxU;
+    minRt = isLight ? PPDA_AYSEN_REQUIREMENT.lightMinRt : PPDA_AYSEN_REQUIREMENT.heavyMinRt;
+    minR100 = isLight
+      ? PPDA_AYSEN_REQUIREMENT.lightMinR100
+      : PPDA_AYSEN_REQUIREMENT.heavyMinR100;
+    elementLabel = wallMass.label;
+    elementReason = wallMass.reason;
+  }
 
   return {
     programName: PPDA_AYSEN_REQUIREMENT.programName,
     reference: PPDA_AYSEN_REQUIREMENT.reference,
     pdfFile: PPDA_AYSEN_REQUIREMENT.pdfFile,
+    elementType: element.type,
+    elementLabel,
+    elementReason,
     wallMass,
     maxU,
     minRt,
@@ -364,6 +475,9 @@ export function computeHygrothermalAnalysis(
   const flatLayers: FlatCalcLayer[] = [];
   const exemptCladdingLayers: { id: string; label: string; thicknessMm: number }[] = [];
   const freeLayers = spec.freeLayers ?? [];
+  const framedSpecs: HeterogeneousLayerSpec[] = [];
+  const framedFlatIndices = new Map<string, { indices: number[]; rawRs: number[] }>();
+  let rHomogeneous = rsi + rse;
 
   freeLayers.forEach((layer, idx) => {
     const code = `C${idx + 1}`;
@@ -375,28 +489,29 @@ export function computeHygrothermalAnalysis(
       });
       return;
     }
-    const isSteelCavity =
-      layer.hatch === 'steel_stud' ||
-      layer.hatch === 'steel_r35' ||
-      layer.hatch === 'steel_r40';
-    const isCavity = isSteelCavity || layer.hatch === 'wood_stud' || layer.hatch === 'air';
+    const framingGeom = getFramingGeometry(layer.hatch);
+    const isCavity = Boolean(framingGeom) || layer.hatch === 'air';
 
     if (isCavity) {
       const children = layer.children ?? [];
-      if (children.length > 0) {
-        const bridgeFactor =
-          isSteelCavity ? 0.72 : layer.hatch === 'wood_stud' ? 0.88 : 1;
-        let usedMm = 0;
+      const rawIndices: number[] = [];
+      const rawRs: number[] = [];
+      let cavityR = 0;
 
+      if (children.length > 0) {
+        let usedMm = 0;
         for (const child of children) {
           const childThick = Math.max(0, child.thicknessMm);
           usedMm += childThick;
           let childR = 0;
           if (child.lambdaWmK && child.lambdaWmK > 0 && childThick > 0) {
-            childR = (childThick / 1000 / child.lambdaWmK) * bridgeFactor;
+            childR = childThick / 1000 / child.lambdaWmK;
           } else if (child.thermalR !== undefined && child.thermalR !== null) {
-            childR = Math.max(0, child.thermalR) * bridgeFactor;
+            childR = Math.max(0, child.thermalR);
           }
+          cavityR += childR;
+          rawIndices.push(flatLayers.length);
+          rawRs.push(childR);
           flatLayers.push({
             id: child.id,
             label: `${code} ↳ ${child.name}`,
@@ -416,6 +531,9 @@ export function computeHygrothermalAnalysis(
         const remMm = Math.max(0, layer.thicknessMm - usedMm);
         if (remMm >= 5) {
           const airR = getAirCavityResistance(remMm, heatFlow);
+          cavityR += airR;
+          rawIndices.push(flatLayers.length);
+          rawRs.push(airR);
           flatLayers.push({
             id: `${layer.id}-air-rem`,
             label: `${code} · Aire residual`,
@@ -430,6 +548,9 @@ export function computeHygrothermalAnalysis(
         }
       } else {
         const airR = getAirCavityResistance(layer.thicknessMm, heatFlow);
+        cavityR = airR;
+        rawIndices.push(flatLayers.length);
+        rawRs.push(airR);
         flatLayers.push({
           id: layer.id,
           label: `${code} · ${layer.name}`,
@@ -440,6 +561,23 @@ export function computeHygrothermalAnalysis(
           sdM: layer.hatch === 'air' ? layer.vaporSdM ?? 0.01 : 0.01,
           hatch: layer.hatch,
         });
+      }
+
+      if (framingGeom && layer.thicknessMm > 0) {
+        framedSpecs.push({
+          id: layer.id,
+          hatch: layer.hatch,
+          thicknessMm: Math.max(0, layer.thicknessMm),
+          spacingCm: getEffectiveSpacingCm(layer),
+          rCavity: cavityR,
+          lambdaProfile:
+            layer.lambdaWmK && layer.lambdaWmK > 0
+              ? layer.lambdaWmK
+              : framingGeom.defaultLambda,
+        });
+        framedFlatIndices.set(layer.id, { indices: rawIndices, rawRs });
+      } else {
+        rHomogeneous += cavityR;
       }
       return;
     }
@@ -453,6 +591,7 @@ export function computeHygrothermalAnalysis(
       rVal = Math.max(0, layer.thermalR);
       lambdaOrR = `R ${rVal.toFixed(2)}`;
     }
+    rHomogeneous += rVal;
     flatLayers.push({
       id: layer.id,
       label: `${code} · ${layer.name}`,
@@ -462,6 +601,15 @@ export function computeHygrothermalAnalysis(
       vaporMu: layer.vaporMu ?? null,
       sdM: getLayerSdM(layer),
       hatch: layer.hatch,
+    });
+  });
+
+  const het = solveHeterogeneousAssembly(rHomogeneous, framedSpecs);
+  het.layers.forEach((res) => {
+    const entry = framedFlatIndices.get(res.id);
+    if (!entry) return;
+    entry.indices.forEach((rowIdx, k) => {
+      flatLayers[rowIdx].rValue = entry.rawRs[k] * res.effectiveFactor;
     });
   });
 

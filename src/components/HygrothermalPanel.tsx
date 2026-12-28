@@ -25,8 +25,10 @@ import {
   computeHygrothermalAnalysis,
   evaluatePpdaRequirement,
   findCityOrMacro,
+  getOgucLimitsForElement,
   resolveClimate,
   resolveFreeModeOptions,
+  resolveThermalElementType,
   type GlaserInterface,
   type HygrothermalLayerRow,
 } from '../data/hygrothermal';
@@ -477,7 +479,9 @@ export function HygrothermalPanel({
   const locationInfo = findCityOrMacro(climate.cityId);
   const selectedCity = locationInfo.city;
   const zoneReq = selectedCity ? OGUC_ZONE_MAP[selectedCity.zone] : null;
-  const meetsOgucU = zoneReq ? effectiveU <= zoneReq.maxUMuro : null;
+  const thermalElement = useMemo(() => resolveThermalElementType(spec), [spec]);
+  const ogucLimit = zoneReq ? getOgucLimitsForElement(zoneReq, thermalElement.type) : null;
+  const meetsOgucU = ogucLimit ? effectiveU <= ogucLimit.maxU : null;
   const ppda = useMemo(
     () => evaluatePpdaRequirement(spec, climate.cityId, effectiveU),
     [spec, climate.cityId, effectiveU]
@@ -791,8 +795,8 @@ export function HygrothermalPanel({
                   : 'text-slate-500'
               }`}
             >
-              {zoneReq
-                ? `Zona ${zoneReq.zone}: ${meetsOgucU ? 'Cumple' : 'Excede'} U máx. ${zoneReq.maxUMuro.toFixed(2)}`
+              {zoneReq && ogucLimit
+                ? `Zona ${zoneReq.zone} (${ogucLimit.shortLabel}): ${meetsOgucU ? 'Cumple' : 'Excede'} U máx. ${ogucLimit.maxU.toFixed(2)}`
                 : activeTherm
                 ? activeTherm.reportReference || 'Transmitancia corregida THERM'
                 : 'Transmitancia térmica (1/Rt)'}
@@ -803,7 +807,7 @@ export function HygrothermalPanel({
                   ppda.meets ? 'text-emerald-700' : 'text-red-700'
                 }`}
               >
-                PPDA ({ppda.wallMass.label}): {ppda.meets ? 'Cumple' : 'No cumple'} U máx.{' '}
+                PPDA ({ppda.elementLabel}): {ppda.meets ? 'Cumple' : 'No cumple'} U máx.{' '}
                 {ppda.maxU.toFixed(2)}
               </div>
             )}
@@ -983,8 +987,8 @@ export function HygrothermalPanel({
               </span>
               <span className="text-slate-400">·</span>
               <span>
-                Clasificación automática: <strong>{ppda.wallMass.label}</strong>
-                <span className="text-slate-600"> ({ppda.wallMass.reason})</span>
+                Clasificación automática: <strong>{ppda.elementLabel}</strong>
+                <span className="text-slate-600"> ({ppda.elementReason})</span>
               </span>
               <span className="text-slate-400">·</span>
               <span className="font-mono">
@@ -1246,11 +1250,14 @@ export function HygrothermalPanel({
               className="w-full font-mono text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
             >
               <option value="TODAS">Todas (A–I)</option>
-              {OGUC_THERMAL_ZONES_2025.map((z) => (
-                <option key={z.zone} value={z.zone}>
-                  Zona {z.zone} (U≤{z.maxUMuro.toFixed(2)})
-                </option>
-              ))}
+              {OGUC_THERMAL_ZONES_2025.map((z) => {
+                const lim = getOgucLimitsForElement(z, thermalElement.type);
+                return (
+                  <option key={z.zone} value={z.zone}>
+                    Zona {z.zone} (U≤{lim.maxU.toFixed(2)})
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -1267,18 +1274,21 @@ export function HygrothermalPanel({
               onChange={(e) => handleSelectLocation(e.target.value)}
               className="w-full text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
             >
-              {visibleZones.map((z) => (
-                <optgroup key={z} label={`Zona ${z} (U máx. ${OGUC_ZONE_MAP[z].maxUMuro.toFixed(2)})`}>
-                  {visibleCities
-                    .filter((c) => c.zone === z)
-                    .map((city) => (
-                      <option key={city.id} value={city.id}>
-                        {city.label}
-                        {city.particularity ? ` [${city.zoneLabel}]` : ''} — {city.teC.toFixed(1)}°C / {city.hrePct}%
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
+              {visibleZones.map((z) => {
+                const lim = getOgucLimitsForElement(OGUC_ZONE_MAP[z], thermalElement.type);
+                return (
+                  <optgroup key={z} label={`Zona ${z} (${lim.shortLabel} · U máx. ${lim.maxU.toFixed(2)})`}>
+                    {visibleCities
+                      .filter((c) => c.zone === z)
+                      .map((city) => (
+                        <option key={city.id} value={city.id}>
+                          {city.label}
+                          {city.particularity ? ` [${city.zoneLabel}]` : ''} — {city.teC.toFixed(1)}°C / {city.hrePct}%
+                        </option>
+                      ))}
+                  </optgroup>
+                );
+              })}
               {zoneFilter === 'TODAS' && (
                 <optgroup label="Macrozonas Térmicas (Res. Ex. 1802)">
                   {RES_1802_MACROZONAS.map((m) => (

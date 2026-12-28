@@ -40,7 +40,9 @@ import {
   checkCavityDrop,
   cloneFreeLayer,
   getCavityUsedMm,
+  getEffectiveSpacingCm,
   isCavityHatch,
+  isFramingHatch,
   isHorizontalCategory,
   isInsulationHatch,
   removeFreeLayerByRef,
@@ -1331,6 +1333,34 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                     {/* Cavity option & insulation drop zone */}
                     {isCavity && (
                       <div className="pt-1.5 border-t border-slate-200/80 space-y-2">
+                        {isFramingHatch(layer.hatch) && (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium text-slate-600">
+                              Modulación eje (cm)
+                            </span>
+                            <div className="inline-flex rounded border border-slate-200 bg-slate-50 p-0.5">
+                              {SPACING_OPTIONS.map((cm) => {
+                                const activeSpacing = getEffectiveSpacingCm(layer);
+                                return (
+                                  <button
+                                    key={cm}
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateFreeLayer(layer.id, { spacingCm: cm })
+                                    }
+                                    className={`px-2.5 py-0.5 text-[10px] font-mono font-medium rounded-sm cursor-pointer ${
+                                      activeSpacing === cm
+                                        ? 'bg-slate-900 text-white'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                  >
+                                    {cm}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer">
                             <input

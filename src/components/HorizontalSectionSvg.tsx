@@ -11,6 +11,7 @@ import {
   FREE_LAYER_HATCH_MAP,
   INSULATION_MAP,
   computeTotalThicknessMm,
+  getEffectiveSpacingCm,
   isCavityHatch,
 } from '../data/catalogOptions';
 import {
@@ -806,34 +807,58 @@ export function HorizontalElevationContent({
             ? Math.max(6, (c.thicknessMm / layer.thicknessMm) * h)
             : 0;
         let cy = y0;
+        const spacingCm = getEffectiveSpacingCm(layer);
+        const clipId = `hfl-clip-${layer.id}`;
         const renderProfiles = () => {
           if (isHat) {
             const profKind = layer.hatch as 'steel_r35' | 'steel_r40';
             const profSpec = STEEL_HAT_PROFILES[profKind];
             const depthPx = Math.max(10, h - 1);
             const profW = profSpec.widthMm * (depthPx / profSpec.heightMm);
-            const count = Math.max(1, Math.min(3, Math.floor((elemW - 18) / (profW + 14))));
-            const cxs = Array.from({ length: count }, (_, ji) =>
-              count === 1
-                ? elemX + elemW / 2
-                : elemX + elemW * (0.18 + (0.64 * ji) / (count - 1))
+            const targetPitch =
+              spacingCm <= 20
+                ? elemW * 0.27
+                : spacingCm <= 30
+                ? elemW * 0.30
+                : spacingCm <= 40
+                ? elemW * 0.34
+                : elemW * 0.56;
+            const minGap =
+              spacingCm <= 20 ? 12 : spacingCm <= 30 ? 20 : spacingCm <= 40 ? 30 : 64;
+            const pitch = Math.max(profW + minGap, targetPitch);
+            const desired = spacingCm <= 40 ? 3 : 2;
+            const maxVisible = Math.max(1, Math.floor((elemW + minGap) / pitch));
+            const count = Math.max(1, Math.min(desired, maxVisible));
+            const midX = elemX + elemW / 2;
+            const cxs = Array.from(
+              { length: count },
+              (_, ji) => midX + (ji - (count - 1) / 2) * pitch
             );
-            return cxs.map((cx, ji) => {
-              const geom = buildHorizontalHatPath(profKind, cx, y0 + 0.5, depthPx, false);
-              return (
-                <path
-                  key={`hflj-${layer.id}-${ji}`}
-                  d={geom.d}
-                  fill="#64748b"
-                  stroke="#1e293b"
-                  strokeWidth={0.45}
-                  strokeLinejoin="miter"
-                />
-              );
-            });
+            return (
+              <g clipPath={`url(#${clipId})`}>
+                {cxs.map((cx, ji) => {
+                  const geom = buildHorizontalHatPath(profKind, cx, y0 + 0.5, depthPx, false);
+                  return (
+                    <path
+                      key={`hflj-${layer.id}-${ji}`}
+                      d={geom.d}
+                      fill="#64748b"
+                      stroke="#1e293b"
+                      strokeWidth={0.45}
+                      strokeLinejoin="miter"
+                    />
+                  );
+                })}
+              </g>
+            );
           }
-          return [0.2, 0.5, 0.8].map((frac, ji) => {
-            const cx = elemX + elemW * frac;
+          const count =
+            spacingCm <= 20 ? 5 : spacingCm <= 30 ? 4 : spacingCm <= 40 ? 3 : 2;
+          const pad = 28;
+          const usableW = Math.max(80, elemW - pad * 2);
+          return Array.from({ length: count }, (_, ji) => {
+            const frac = ji / (count - 1);
+            const cx = elemX + pad + frac * usableW;
             return isWood
               ? renderWoodJoist(cx, y0, h, 15, `hflj-${layer.id}-${ji}`)
               : renderVerticalSteelC(cx, y0, h, 13, `hflj-${layer.id}-${ji}`);
@@ -841,6 +866,13 @@ export function HorizontalElevationContent({
         };
         layerRects.push(
           <g key={`hfl-${layer.id}`}>
+            {isHat && (
+              <defs>
+                <clipPath id={clipId}>
+                  <rect x={elemX} y={y0} width={elemW} height={h} />
+                </clipPath>
+              </defs>
+            )}
             <rect x={elemX} y={y0} width={elemW} height={h} fill={style.fill} stroke={style.stroke} strokeWidth={1} />
             {children.map((ch) => {
               const chH = Math.min(y1 - cy, childH(ch));
@@ -876,7 +908,7 @@ export function HorizontalElevationContent({
           id: `c-${layer.id}`,
           anchorY: midY,
           label: layer.name,
-          sub: `${layer.thicknessMm} mm${childSummary}`,
+          sub: `${layer.thicknessMm} mm · @${spacingCm} cm${childSummary}`,
           color: style.stroke,
         });
       } else if (layer.hatch === 'batting') {

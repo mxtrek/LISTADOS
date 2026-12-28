@@ -1081,12 +1081,18 @@ export function applyMaterialToLayer(
   material: DitecMaterialEntry,
   keepThickness = false
 ): FreeLayer {
-  const isCav =
+  const isFraming =
     material.hatch === 'steel_stud' ||
     material.hatch === 'steel_r35' ||
     material.hatch === 'steel_r40' ||
-    material.hatch === 'wood_stud' ||
-    material.hatch === 'air';
+    material.hatch === 'wood_stud';
+  const isCav = isFraming || material.hatch === 'air';
+  const defaultSpacing =
+    material.hatch === 'steel_r35' ||
+    material.hatch === 'steel_r40' ||
+    material.hatch === 'wood_stud'
+      ? 40
+      : 60;
   return {
     ...layer,
     materialId: material.id,
@@ -1104,6 +1110,9 @@ export function applyMaterialToLayer(
     vaporMuWet: material.vaporMuWet ?? null,
     vaporSdM: material.vaporSdM ?? null,
     hygroExempt: material.hygroExempt ?? false,
+    ...(isFraming
+      ? { spacingCm: layer.spacingCm && layer.spacingCm > 0 ? layer.spacingCm : defaultSpacing }
+      : { spacingCm: undefined }),
     ...(isCav ? {} : { allowCavity: false, children: [] }),
   };
 }

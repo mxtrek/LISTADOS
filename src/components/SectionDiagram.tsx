@@ -29,7 +29,9 @@ import {
   checkCavityDrop,
   computeTotalThicknessMm,
   findFreeLayerByRef,
+  getEffectiveSpacingCm,
   isCavityHatch,
+  isFramingHatch,
   isHorizontalCategory,
   removeFreeLayerByRef,
   type CavityDropCheck,
@@ -194,7 +196,10 @@ export function SectionDiagram({
       FREE_LAYER_HATCH_MAP[layer.hatch]?.defaultName ||
       'Material'
     ).slice(0, 34);
-    freeCalloutLabels.push(`${layerName} · ${layer.thicknessMm} mm`);
+    const spacingSuffix = isFramingHatch(layer.hatch)
+      ? ` · @${getEffectiveSpacingCm(layer)} cm`
+      : '';
+    freeCalloutLabels.push(`${layerName} · ${layer.thicknessMm} mm${spacingSuffix}`);
     if (isCavityHatch(layer.hatch)) {
       (layer.children ?? []).forEach((kid) => {
         const kidName = (
@@ -2724,10 +2729,30 @@ export function SectionDiagram({
 
                       if (layer.hatch === 'steel_stud' || layer.hatch === 'wood_stud') {
                         const studH = layer.hatch === 'steel_stud' ? 24 : 26;
-                        const endOffset = wallHeight - 18 - studH;
-                        const count = Math.max(2, Math.round((endOffset - 18) / 116) + 1);
-                        const studYs = Array.from({ length: count }, (_, i) =>
-                          wallTopY + 18 + ((endOffset - 18) * i) / Math.max(1, count - 1)
+                        const spacingCm = getEffectiveSpacingCm(layer);
+                        const midY = coreY + coreH / 2;
+                        const maxSpan = Math.max(studH, coreH - 36 - studH);
+                        const count =
+                          spacingCm <= 20
+                            ? 4
+                            : spacingCm <= 30
+                            ? 3
+                            : spacingCm <= 40
+                            ? 3
+                            : 2;
+                        const targetPitch =
+                          spacingCm <= 20
+                            ? studH + 14
+                            : spacingCm <= 30
+                            ? studH + 24
+                            : spacingCm <= 40
+                            ? maxSpan / 2
+                            : Math.max(studH + 64, maxSpan * 0.85);
+                        const pitch = Math.min(targetPitch, maxSpan / Math.max(1, count - 1));
+                        const totalSpan = pitch * (count - 1);
+                        const studYs = Array.from(
+                          { length: count },
+                          (_, i) => midY - totalSpan / 2 - studH / 2 + i * pitch
                         );
                         return (
                           <g key={layer.id}>
@@ -2756,11 +2781,16 @@ export function SectionDiagram({
                         const profSpec = STEEL_HAT_PROFILES[layer.hatch];
                         const depthPx = Math.max(10, w - 2);
                         const profLen = profSpec.widthMm * (depthPx / profSpec.heightMm);
-                        const gap = 14;
-                        const count = Math.max(
+                        const spacingCm = getEffectiveSpacingCm(layer);
+                        const gap =
+                          spacingCm <= 20 ? 10 : spacingCm <= 30 ? 14 : spacingCm <= 40 ? 18 : 42;
+                        const maxFit = Math.max(
                           1,
-                          Math.floor((coreH - 16 + gap) / (profLen + gap))
+                          Math.floor((coreH - 6 + gap) / (profLen + gap))
                         );
+                        const desired =
+                          spacingCm <= 20 ? 4 : spacingCm <= 30 ? 3 : spacingCm <= 40 ? 2 : 1;
+                        const count = Math.max(1, Math.min(desired, maxFit));
                         const totalH = count * profLen + (count - 1) * gap;
                         const startCy = coreY + (coreH - totalH) / 2 + profLen / 2;
                         const profileCys = Array.from(
@@ -3016,8 +3046,13 @@ export function SectionDiagram({
                     const profSpec = STEEL_HAT_PROFILES[layer.hatch];
                     const depthPx = Math.max(10, w - 2);
                     const profLen = profSpec.widthMm * (depthPx / profSpec.heightMm);
-                    const gap = 14;
-                    const count = Math.max(1, Math.floor((coreH - 16 + gap) / (profLen + gap)));
+                    const spacingCm = getEffectiveSpacingCm(layer);
+                    const gap =
+                      spacingCm <= 20 ? 10 : spacingCm <= 30 ? 14 : spacingCm <= 40 ? 18 : 42;
+                    const maxFit = Math.max(1, Math.floor((coreH - 6 + gap) / (profLen + gap)));
+                    const desired =
+                      spacingCm <= 20 ? 4 : spacingCm <= 30 ? 3 : spacingCm <= 40 ? 2 : 1;
+                    const count = Math.max(1, Math.min(desired, maxFit));
                     const totalH = count * profLen + (count - 1) * gap;
                     const startCy = coreY + (coreH - totalH) / 2 + profLen / 2;
                     mainAnchorX = lx + Math.max(w - 1.5, w * 0.5);
@@ -3047,11 +3082,14 @@ export function SectionDiagram({
                     mainAnchorY = crestY;
                   }
 
+                  const spacingSuffix = isFramingHatch(layer.hatch)
+                    ? ` · @${getEffectiveSpacingCm(layer)} cm`
+                    : '';
                   callouts.push({
                     key: `fl-lbl-${layer.id}`,
                     anchorX: mainAnchorX,
                     anchorY: mainAnchorY,
-                    label: `${layerName} · ${layer.thicknessMm} mm`,
+                    label: `${layerName} · ${layer.thicknessMm} mm${spacingSuffix}`,
                     isChild: false,
                   });
 

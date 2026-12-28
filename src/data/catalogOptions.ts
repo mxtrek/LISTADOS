@@ -433,8 +433,23 @@ export function isSteelCavityHatch(hatch: FreeLayerHatch): boolean {
   return hatch === 'steel_stud' || hatch === 'steel_r35' || hatch === 'steel_r40';
 }
 
+export function isFramingHatch(hatch: FreeLayerHatch): boolean {
+  return isSteelCavityHatch(hatch) || hatch === 'wood_stud';
+}
+
+export function getDefaultSpacingCm(hatch: FreeLayerHatch): number {
+  if (hatch === 'steel_r35' || hatch === 'steel_r40' || hatch === 'wood_stud') return 40;
+  return 60;
+}
+
+export function getEffectiveSpacingCm(layer: Pick<FreeLayer, 'hatch' | 'spacingCm'>): number {
+  return typeof layer.spacingCm === 'number' && layer.spacingCm > 0
+    ? layer.spacingCm
+    : getDefaultSpacingCm(layer.hatch);
+}
+
 export function isCavityHatch(hatch: FreeLayerHatch): boolean {
-  return isSteelCavityHatch(hatch) || hatch === 'wood_stud' || hatch === 'air';
+  return isFramingHatch(hatch) || hatch === 'air';
 }
 
 export function isInsulationHatch(hatch: FreeLayerHatch): boolean {
@@ -655,6 +670,12 @@ export function buildFreeLayersFromSpec(spec: AssemblySpec): FreeLayer[] {
           effectiveDepthMm,
           {
             allowCavity: true,
+            spacingCm:
+              spec.spacingCm > 0
+                ? spec.spacingCm
+                : spec.coreType === 'acero'
+                ? 60
+                : 40,
             children: fitsInCavity && insLayer ? [insLayer] : [],
           }
         )

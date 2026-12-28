@@ -78,6 +78,7 @@ function compactFreeLayer(layer: FreeLayer): Partial<FreeLayer> {
     vaporSdM: layer.vaporSdM,
     hygroExempt: layer.hygroExempt || undefined,
     allowCavity: layer.allowCavity || undefined,
+    spacingCm: layer.spacingCm && layer.spacingCm > 0 ? layer.spacingCm : undefined,
   });
   if (layer.children && layer.children.length > 0) {
     clean.children = layer.children.map((child) => compactFreeLayer(child) as FreeLayer);
@@ -135,6 +136,9 @@ function sanitizeFreeLayer(raw: unknown, depth = 0): FreeLayer | null {
       : {}),
     ...(obj.hygroExempt === true ? { hygroExempt: true } : {}),
     ...(obj.allowCavity === true ? { allowCavity: true } : {}),
+    ...(typeof obj.spacingCm === 'number' && Number.isFinite(obj.spacingCm) && obj.spacingCm > 0
+      ? { spacingCm: Math.max(10, Math.min(300, Math.round(obj.spacingCm))) }
+      : {}),
   };
 
   if (Array.isArray(obj.children) && obj.children.length > 0) {

@@ -9,6 +9,8 @@ import {
   computeHygrothermalAnalysis,
   evaluatePpdaRequirement,
   findCityOrMacro,
+  getOgucLimitsForElement,
+  resolveThermalElementType,
   type HygrothermalResult,
 } from '../data/hygrothermal';
 import { OGUC_ZONE_MAP } from '../data/res1802Cities';
@@ -196,7 +198,8 @@ export function generateHygroRecommendations(
 ): RecommendationsBundle {
   const loc = findCityOrMacro(climate.cityId);
   const zoneReq = loc.city ? OGUC_ZONE_MAP[loc.city.zone] : null;
-  const maxUOguc = zoneReq ? zoneReq.maxUMuro : null;
+  const thermalElement = resolveThermalElementType(spec);
+  const maxUOguc = zoneReq ? getOgucLimitsForElement(zoneReq, thermalElement.type).maxU : null;
   const basePpda = evaluatePpdaRequirement(spec, climate.cityId, baseResult.u);
 
   const hasSurfaceCond = baseResult.surface.hasCondensation;
@@ -613,7 +616,7 @@ export function generateHygroRecommendations(
     zoneLabel: zoneReq ? `Zona ${zoneReq.zone}` : null,
     maxUOguc,
     maxUPpda: basePpda ? basePpda.maxU : null,
-    ppdaLabel: basePpda ? basePpda.wallMass.label : null,
+    ppdaLabel: basePpda ? basePpda.elementLabel : null,
     recommendations: finalList,
   };
 }
