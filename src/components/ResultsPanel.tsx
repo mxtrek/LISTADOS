@@ -19,8 +19,13 @@ import type {
   FrequencyBandPoint,
   MatchLevel,
   MatchResult,
+  WallCategory,
 } from '../types/assembly';
-import { PDF_PATHS, computeTotalThicknessMm } from '../data/catalogOptions';
+import {
+  PDF_PATHS,
+  computeTotalThicknessMm,
+  isHorizontalCategory,
+} from '../data/catalogOptions';
 import {
   CHILE_THERMAL_ZONES,
   LOSCAT_CHAPTER_INDEX,
@@ -41,7 +46,25 @@ interface ResultsPanelProps {
 }
 
 type ResultTab = 'fuego' | 'acustico' | 'termico';
-type MatchFilter = 'todas' | 'exacta' | 'alta';
+type MatchFilter = 'todas' | 'exacta' | 'alta' | 'modificable';
+type ElementFilter = 'todos' | 'muros' | 'cielo' | 'losa' | 'entrepiso' | 'techumbre';
+
+const CATEGORY_SHORT_LABEL: Record<WallCategory, string> = {
+  divisorio: 'Tabique divisorio',
+  interior: 'Tabique interior',
+  perimetral: 'Muro perimetral',
+  estructural: 'Muro estructural',
+  cielo: 'Cielo',
+  losa: 'Losa',
+  entrepiso: 'Entrepiso',
+  techumbre: 'Techumbre',
+};
+
+function matchesElementFilter(cat: WallCategory, filter: ElementFilter): boolean {
+  if (filter === 'todos') return true;
+  if (filter === 'muros') return !isHorizontalCategory(cat);
+  return cat === filter;
+}
 
 const FIRE_RATINGS: FireRating[] = [
   'F-15',
@@ -57,12 +80,14 @@ const FIRE_RATINGS: FireRating[] = [
 function matchTextColor(level: MatchLevel): string {
   if (level === 'exacta') return 'text-emerald-700';
   if (level === 'alta') return 'text-blue-700';
+  if (level === 'modificable') return 'text-amber-700';
   return 'text-slate-500';
 }
 
 function matchBarColor(level: MatchLevel): string {
   if (level === 'exacta') return 'bg-emerald-600';
   if (level === 'alta') return 'bg-blue-600';
+  if (level === 'modificable') return 'bg-amber-500';
   return 'bg-slate-400';
 }
 
@@ -169,6 +194,7 @@ export function ResultsPanel({
 }: ResultsPanelProps) {
   const [tab, setTab] = useState<ResultTab>('fuego');
   const [matchFilter, setMatchFilter] = useState<MatchFilter>('todas');
+  const [elementFilter, setElementFilter] = useState<ElementFilter>('todos');
   const [minFireRating, setMinFireRating] = useState<string>('todos');
   const [minRw, setMinRw] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState('');
@@ -215,29 +241,33 @@ export function ResultsPanel({
     const q = searchQuery.trim().toLowerCase();
     return fireResults.filter((r) => {
       if (matchFilter === 'exacta' && r.level !== 'exacta') return false;
-      if (matchFilter === 'alta' && r.score < 68) return false;
+      if (matchFilter === 'alta' && r.level !== 'alta') return false;
+      if (matchFilter === 'modificable' && r.level !== 'modificable') return false;
+      if (!matchesElementFilter(r.solution.category, elementFilter)) return false;
       if (minFireRating !== 'todos' && r.solution.fireRating !== minFireRating) return false;
       if (q) {
-        const hay = `${r.solution.code} ${r.solution.title} ${r.solution.institution} ${r.solution.reportNumber}`.toLowerCase();
+        const hay = `${r.solution.code} ${r.solution.title} ${r.solution.institution} ${r.solution.reportNumber} ${CATEGORY_SHORT_LABEL[r.solution.category]}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
-    }).slice(0, 24);
-  }, [fireResults, matchFilter, minFireRating, searchQuery]);
+    }).slice(0, 30);
+  }, [fireResults, matchFilter, elementFilter, minFireRating, searchQuery]);
 
   const filteredAcoustic = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return acousticResults.filter((r) => {
       if (matchFilter === 'exacta' && r.level !== 'exacta') return false;
-      if (matchFilter === 'alta' && r.score < 68) return false;
+      if (matchFilter === 'alta' && r.level !== 'alta') return false;
+      if (matchFilter === 'modificable' && r.level !== 'modificable') return false;
+      if (!matchesElementFilter(r.solution.category, elementFilter)) return false;
       if (minRw > 0 && r.solution.rw < minRw) return false;
       if (q) {
-        const hay = `${r.solution.code} ${r.solution.title} ${r.solution.institution}`.toLowerCase();
+        const hay = `${r.solution.code} ${r.solution.title} ${r.solution.institution} ${CATEGORY_SHORT_LABEL[r.solution.category]}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
-    }).slice(0, 24);
-  }, [acousticResults, matchFilter, minRw, searchQuery]);
+    }).slice(0, 30);
+  }, [acousticResults, matchFilter, elementFilter, minRw, searchQuery]);
 
   if (!effectiveTab) {
     return null;
@@ -419,17 +449,18 @@ export function ResultsPanel({
               />
             </div>
 
-            <div className="inline-flex rounded border border-slate-200 bg-slate-50 p-0.5">
+            <div className="inline-flex rounded border border-slate-200 bg-slate-50 p-0.5 overflow-x-auto max-w-full">
               {([
                 { value: 'todas', label: 'Todas' },
-                { value: 'exacta', label: 'Exactas' },
-                { value: 'alta', label: 'Altas ≥68%' },
+                { value: 'exacta', label: 'Exactas 100%' },
+                { value: 'alta', label: 'Altas 85–99%' },
+                { value: 'modificable', label: 'Modificables' },
               ] as const).map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   onClick={() => setMatchFilter(opt.value)}
-                  className={`px-2.5 py-1 text-[11px] font-medium rounded-sm cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2 py-1 text-[11px] font-medium rounded-sm cursor-pointer whitespace-nowrap shrink-0 ${
                     matchFilter === opt.value
                       ? 'bg-slate-900 text-white'
                       : 'text-slate-600 hover:text-slate-900'
@@ -439,6 +470,20 @@ export function ResultsPanel({
                 </button>
               ))}
             </div>
+
+            <select
+              aria-label="Filtrar por tipo de elemento"
+              value={elementFilter}
+              onChange={(e) => setElementFilter(e.target.value as ElementFilter)}
+              className="text-xs text-slate-700 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:border-blue-600"
+            >
+              <option value="todos">Todos los elementos</option>
+              <option value="muros">Muros / tabiques</option>
+              <option value="cielo">Cielos</option>
+              <option value="losa">Losas</option>
+              <option value="entrepiso">Entrepisos</option>
+              <option value="techumbre">Techumbres</option>
+            </select>
 
             {effectiveTab === 'fuego' ? (
               <select
@@ -483,6 +528,7 @@ export function ResultsPanel({
                   type="button"
                   onClick={() => {
                     setMatchFilter('todas');
+                    setElementFilter('todos');
                     setMinFireRating('todos');
                     setSearchQuery('');
                   }}
@@ -509,6 +555,10 @@ export function ResultsPanel({
                           <span className="text-slate-300">·</span>
                           <span className="text-[11px] font-medium text-slate-500 capitalize">
                             {sol.source}
+                          </span>
+                          <span className="text-slate-300">·</span>
+                          <span className={`text-[11px] font-medium ${isHorizontalCategory(sol.category) ? 'text-sky-700' : 'text-slate-500'}`}>
+                            {CATEGORY_SHORT_LABEL[sol.category]}
                           </span>
                           {res.flippedFaces && (
                             <>
@@ -567,7 +617,7 @@ export function ResultsPanel({
                           className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 rounded hover:border-blue-400 hover:text-blue-700 cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <Wand2 className="w-3 h-3" />
-                          Cargar
+                          {res.score < 100 ? 'Aplicar (100%)' : 'Cargar'}
                         </button>
                         <a
                           href={`${PDF_PATHS.fire}#page=${sol.pdfPage}`}
@@ -593,8 +643,34 @@ export function ResultsPanel({
                       </div>
                     </div>
 
+                    {(res.level === 'alta' || res.level === 'modificable') &&
+                      res.suggestionsTo100.length > 0 && (
+                        <div className="mt-2.5 rounded border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-950">
+                          <div className="font-semibold text-amber-800 mb-1">
+                            Para llegar al 100%:
+                          </div>
+                          <ul className="list-disc list-inside space-y-0.5 text-slate-700">
+                            {res.suggestionsTo100.map((s) => (
+                              <li key={s}>{s}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
                     {expanded && (
                       <div className="mt-3 pt-3 border-t border-slate-200 space-y-2.5 text-xs">
+                        {res.level === 'parcial' && res.suggestionsTo100.length > 0 && (
+                          <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-800">
+                            <div className="font-semibold text-slate-700 mb-1">
+                              Cambios necesarios para llegar al 100%:
+                            </div>
+                            <ul className="list-disc list-inside space-y-0.5 text-slate-600">
+                              {res.suggestionsTo100.map((s) => (
+                                <li key={s}>{s}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                         <p className="text-slate-700 leading-relaxed">{sol.description}</p>
                         <div className="grid sm:grid-cols-2 gap-2">
                           {res.breakdown.map((row) => (
@@ -648,6 +724,7 @@ export function ResultsPanel({
                   type="button"
                   onClick={() => {
                     setMatchFilter('todas');
+                    setElementFilter('todos');
                     setMinRw(0);
                     setSearchQuery('');
                   }}
@@ -674,9 +751,14 @@ export function ResultsPanel({
                           <span className="font-mono text-[11px] text-slate-500">
                             (C: {sol.rwC} · Ctr: {sol.rwCtr})
                           </span>
+                          {sol.lnw != null && (
+                            <span className="font-mono text-[11px] text-indigo-700">
+                              · Ln,w {sol.lnw} dB
+                            </span>
+                          )}
                           <span className="text-slate-300">·</span>
-                          <span className="text-[11px] font-medium text-slate-500 capitalize">
-                            {sol.scope}
+                          <span className={`text-[11px] font-medium ${isHorizontalCategory(sol.category) ? 'text-sky-700' : 'text-slate-500'}`}>
+                            {CATEGORY_SHORT_LABEL[sol.category]}
                           </span>
                         </div>
                         <h4 className="text-sm font-semibold text-slate-900 mt-1 leading-snug">
@@ -728,7 +810,7 @@ export function ResultsPanel({
                           className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 rounded hover:border-blue-400 hover:text-blue-700 cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <Wand2 className="w-3 h-3" />
-                          Cargar
+                          {res.score < 100 ? 'Aplicar (100%)' : 'Cargar'}
                         </button>
                         <a
                           href={`${PDF_PATHS.acoustic}#page=${sol.pdfPage}`}
@@ -754,8 +836,34 @@ export function ResultsPanel({
                       </div>
                     </div>
 
+                    {(res.level === 'alta' || res.level === 'modificable') &&
+                      res.suggestionsTo100.length > 0 && (
+                        <div className="mt-2.5 rounded border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-950">
+                          <div className="font-semibold text-amber-800 mb-1">
+                            Para llegar al 100%:
+                          </div>
+                          <ul className="list-disc list-inside space-y-0.5 text-slate-700">
+                            {res.suggestionsTo100.map((s) => (
+                              <li key={s}>{s}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
                     {expanded && (
                       <div className="mt-3 pt-3 border-t border-slate-200 text-xs">
+                        {res.level === 'parcial' && res.suggestionsTo100.length > 0 && (
+                          <div className="mb-2.5 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-800">
+                            <div className="font-semibold text-slate-700 mb-1">
+                              Cambios necesarios para llegar al 100%:
+                            </div>
+                            <ul className="list-disc list-inside space-y-0.5 text-slate-600">
+                              {res.suggestionsTo100.map((s) => (
+                                <li key={s}>{s}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                         <p className="text-slate-700 leading-relaxed">{sol.description}</p>
                         <div className="grid sm:grid-cols-2 gap-2 mt-2.5">
                           {res.breakdown.map((row) => (

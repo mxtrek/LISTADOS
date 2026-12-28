@@ -9,8 +9,15 @@ import type {
   MatchLevel,
   MatchResult,
   StudConfig,
+  WallCategory,
 } from '../types/assembly';
-import { BOARD_MAP, CORE_MAP, INSULATION_MAP, formatBoardsSummary } from '../data/catalogOptions';
+import {
+  BOARD_MAP,
+  CORE_MAP,
+  INSULATION_MAP,
+  formatBoardsSummary,
+  isHorizontalCategory,
+} from '../data/catalogOptions';
 
 const WOOL_FAMILY: Set<InsulationType> = new Set([
   'lana_vidrio',
@@ -63,7 +70,7 @@ function scoreSingleFace(specFace: BoardLayer[], solFace: BoardLayer[]): {
       const thickScore =
         tDiff <= 0.5 ? 0.3 : tDiff <= 2.5 ? 0.2 : tDiff <= 5 ? 0.1 : 0;
 
-      if (la.type !== lb.type || tDiff > 0.5) {
+      if (la.type !== lb.type || tDiff > 0.1) {
         allExact = false;
       }
       total += perSlot * (typeScore + thickScore);
@@ -133,6 +140,9 @@ function scoreInsulation(
 ): {
   points: number;
   presenceMatch: boolean;
+  exactAll: boolean;
+  cavityExact: boolean;
+  eifsExact: boolean;
   status: 'match' | 'close' | 'diff';
   detail: string;
 } {
@@ -215,18 +225,36 @@ function scoreInsulation(
     }
   }
 
+  const eifsExact = Math.abs(specEifs - solEifs) <= 0.5;
+  let cavityExact = false;
+  if (specNone && solNone) {
+    cavityExact = true;
+  } else if (!specNone && !solNone) {
+    const densExact =
+      sol.insulationDensityKgM3 === null ||
+      spec.insulationDensityKgM3 === null ||
+      Math.abs(spec.insulationDensityKgM3 - sol.insulationDensityKgM3) <= 1;
+    cavityExact =
+      spec.insulationType === sol.insulationType &&
+      Math.abs(spec.insulationThicknessMm - sol.insulationThicknessMm) <= 0.5 &&
+      Boolean(spec.doubleInsulation) === Boolean(sol.doubleInsulation) &&
+      densExact;
+  }
+
   const totalPts = Math.min(20, eifsPts + cavityPts);
   const presenceMatch =
     cavityPresenceMatch && ((specEifs > 0) === (solEifs > 0));
+  const exactAll = cavityExact && eifsExact;
 
   const detail = [cavityDetail, eifsDetail].filter(Boolean).join(' · ') || 'Sin aislación';
   const status: 'match' | 'close' | 'diff' =
-    totalPts >= 17 ? 'match' : totalPts >= 10 ? 'close' : 'diff';
+    exactAll ? 'match' : totalPts >= 16 ? 'match' : totalPts >= 10 ? 'close' : 'diff';
 
-  return { points: totalPts, presenceMatch, status, detail };
+  return { points: totalPts, presenceMatch, exactAll, cavityExact, eifsExact, status, detail };
 }
 
 interface MatchableSolution {
+  category: WallCategory;
   coreType: CoreType;
   coreDepthMm: number;
   studConfig: StudConfig;
@@ -358,19 +386,76 @@ export function evaluateMatch<T extends MatchableSolution>(
     diffTags.push(ins.detail);
   }
 
+  const coreExact = spec.coreType === sol.coreType;
+  const cfgExact =
+    !CORE_MAP[sol.coreType]?.supportsConfig || spec.studConfig === sol.studConfig;
+  const depthExact = Math.abs(spec.coreDepthMm - sol.coreDepthMm) <= 0.1;
+  const boardsExact = bestA.exactAll && bestB.exactAll;
+
+  const isExact100 = coreExact && cfgExact && depthExact && boardsExact && ins.exactAll;
+
   const rawScore = corePts + structPts + boardPts + ins.points;
-  const score = Math.round(Math.max(0, Math.min(100, rawScore)));
+  const score = isExact100 ? 100 : Math.min(99, Math.round(Math.max(0, rawScore)));
 
   let level: MatchLevel = 'parcial';
-  if (
-    score >= 88 &&
-    spec.coreType === sol.coreType &&
-    boardCountsMatch &&
-    ins.presenceMatch
-  ) {
+  if (isExact100) {
     level = 'exacta';
-  } else if (score >= 68) {
+  } else if (score >= 85) {
     level = 'alta';
+  } else if (score >= 60) {
+    level = 'modificable';
+  }
+
+  const suggestionsTo100: string[] = [];
+  if (!isExact100) {
+    if (!coreExact) {
+      suggestionsTo100.push(
+        `Cambiar núcleo a ${solCoreLabel} (actual: ${specCoreLabel})`
+      );
+    }
+    if (CORE_MAP[sol.coreType]?.supportsConfig && !cfgExact) {
+      suggestionsTo100.push(
+        `Cambiar configuración a ${sol.studConfig} (actual: ${spec.studConfig})`
+      );
+    }
+    if (!depthExact) {
+      suggestionsTo100.push(
+        `Ajustar espesor de núcleo a ${sol.coreDepthMm} mm (actual: ${spec.coreDepthMm} mm)`
+      );
+    }
+    if (!bestA.exactAll) {
+      const targetFace = flippedFaces ? sol.faceB : sol.faceA;
+      suggestionsTo100.push(
+        `Cara A: usar ${formatBoardsSummary(targetFace)}`
+      );
+    }
+    if (!bestB.exactAll) {
+      const targetFace = flippedFaces ? sol.faceA : sol.faceB;
+      suggestionsTo100.push(
+        `Cara B: usar ${formatBoardsSummary(targetFace)}`
+      );
+    }
+    if (!ins.cavityExact) {
+      const solNone = sol.insulationType === 'ninguna' || sol.insulationThicknessMm <= 0;
+      if (solNone) {
+        suggestionsTo100.push('Quitar la aislación interior en cavidad');
+      } else {
+        const insLabel = INSULATION_MAP[sol.insulationType]?.shortLabel ?? sol.insulationType;
+        const dblTag = sol.doubleInsulation ? ' doble capa' : '';
+        const densTag = sol.insulationDensityKgM3 ? ` (${sol.insulationDensityKgM3} kg/m³)` : '';
+        suggestionsTo100.push(
+          `Aislación: usar ${insLabel} ${sol.insulationThicknessMm} mm${dblTag}${densTag}`
+        );
+      }
+    }
+    if (!ins.eifsExact) {
+      const solEifs = sol.eifsThicknessMm ?? 0;
+      if (solEifs > 0) {
+        suggestionsTo100.push(`EIFS exterior: ajustar a EPS ${solEifs} mm`);
+      } else {
+        suggestionsTo100.push('Quitar EIFS exterior');
+      }
+    }
   }
 
   return {
@@ -381,7 +466,14 @@ export function evaluateMatch<T extends MatchableSolution>(
     breakdown,
     matchedTags,
     diffTags,
+    suggestionsTo100,
   };
+}
+
+function categoryAffinity(specCat: WallCategory, solCat: WallCategory): number {
+  if (specCat === solCat) return 2;
+  if (isHorizontalCategory(specCat) === isHorizontalCategory(solCat)) return 1;
+  return 0;
 }
 
 export function matchFireSolutions(
@@ -392,6 +484,10 @@ export function matchFireSolutions(
     .map((sol) => evaluateMatch(spec, sol))
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
+      const affDiff =
+        categoryAffinity(spec.category, b.solution.category) -
+        categoryAffinity(spec.category, a.solution.category);
+      if (affDiff !== 0) return affDiff;
       return b.solution.fireMinutes - a.solution.fireMinutes;
     });
 }
@@ -404,6 +500,10 @@ export function matchAcousticSolutions(
     .map((sol) => evaluateMatch(spec, sol))
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
+      const affDiff =
+        categoryAffinity(spec.category, b.solution.category) -
+        categoryAffinity(spec.category, a.solution.category);
+      if (affDiff !== 0) return affDiff;
       return b.solution.rw - a.solution.rw;
     });
 }
@@ -414,6 +514,8 @@ export function levelLabelEs(level: MatchLevel): string {
       return 'Exacta';
     case 'alta':
       return 'Alta';
+    case 'modificable':
+      return 'Modificable';
     default:
       return 'Parcial';
   }

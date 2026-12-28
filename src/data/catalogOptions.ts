@@ -39,7 +39,7 @@ export const CORE_OPTIONS: CoreOption[] = [
     value: 'acero',
     label: 'Acero galvanizado (perfiles C/U)',
     shortLabel: 'Acero C/U',
-    typicalDepthsMm: [38, 40, 60, 75, 90, 100, 150],
+    typicalDepthsMm: [38, 40, 60, 75, 90, 100, 130, 150],
     supportsSpacing: true,
     supportsConfig: true,
     defaultDepthMm: 90,
@@ -50,12 +50,12 @@ export const CORE_OPTIONS: CoreOption[] = [
     value: 'madera',
     label: 'Madera (pino radiata / IPV)',
     shortLabel: 'Madera',
-    typicalDepthsMm: [45, 65, 70, 90, 94, 114, 140],
+    typicalDepthsMm: [45, 70, 90, 120, 138, 140, 142, 160, 185, 241],
     supportsSpacing: true,
     supportsConfig: true,
     defaultDepthMm: 70,
     lambdaWmK: 0.13,
-    densityLabel: 'Pino cepillado / impregnado',
+    densityLabel: 'Pino cepillado / impregnado / I-Joist',
   },
   {
     value: 'hormigon',
@@ -149,7 +149,15 @@ export const WALL_CATEGORY_OPTIONS: { value: WallCategory; label: string }[] = [
   { value: 'interior', label: 'Tabique interior' },
   { value: 'perimetral', label: 'Muro perimetral / fachada' },
   { value: 'estructural', label: 'Muro estructural' },
+  { value: 'cielo', label: 'Cielo / cielo falso' },
+  { value: 'losa', label: 'Losa de hormigón / losa liviana' },
+  { value: 'entrepiso', label: 'Entrepiso / piso entramado' },
+  { value: 'techumbre', label: 'Techumbre / complejo cielo-techumbre' },
 ];
+
+export function isHorizontalCategory(cat: WallCategory): boolean {
+  return cat === 'cielo' || cat === 'losa' || cat === 'entrepiso' || cat === 'techumbre';
+}
 
 export interface BoardOption {
   value: BoardType;
@@ -177,7 +185,7 @@ export const BOARD_OPTIONS: BoardOption[] = [
   { value: 'yc_acu', label: 'Yeso-Cartón Acústica (ACU)', shortLabel: 'YC ACU', family: 'yeso_carton', defaultThicknessMm: 10, thicknessesMm: [10, 12.5], lambdaWmK: 0.24, hatchKey: 'gypsum' },
   { value: 'yc_aq', label: 'Yeso-Cartón Aquaboard (AQ)', shortLabel: 'Aquaboard', family: 'cemento', defaultThicknessMm: 12.5, thicknessesMm: [12.5], lambdaWmK: 0.26, hatchKey: 'gypsum_rh' },
   { value: 'fc_permanit', label: 'Fibrocemento Permanit', shortLabel: 'Permanit', family: 'fibrocemento', defaultThicknessMm: 8, thicknessesMm: [6, 8, 10, 12, 15], lambdaWmK: 0.23, hatchKey: 'cement' },
-  { value: 'fc_volcanboard', label: 'Fibrocemento Volcanboard', shortLabel: 'Volcanboard', family: 'fibrocemento', defaultThicknessMm: 8, thicknessesMm: [6, 8, 10, 12], lambdaWmK: 0.23, hatchKey: 'cement' },
+  { value: 'fc_volcanboard', label: 'Fibrocemento Volcanboard', shortLabel: 'Volcanboard', family: 'fibrocemento', defaultThicknessMm: 8, thicknessesMm: [6, 8, 10, 12, 20], lambdaWmK: 0.23, hatchKey: 'cement' },
   { value: 'fc_simplisima', label: 'Fibrocemento Simplísima', shortLabel: 'Simplísima', family: 'fibrocemento', defaultThicknessMm: 6, thicknessesMm: [6, 8], lambdaWmK: 0.23, hatchKey: 'cement' },
   { value: 'fc_duraboard', label: 'Fibrocemento Duraboard', shortLabel: 'Duraboard', family: 'fibrocemento', defaultThicknessMm: 6, thicknessesMm: [6, 8, 15], lambdaWmK: 0.23, hatchKey: 'cement' },
   { value: 'fc_siding', label: 'Siding Fibrocemento', shortLabel: 'Siding FC', family: 'fibrocemento', defaultThicknessMm: 6, thicknessesMm: [6, 8], lambdaWmK: 0.23, hatchKey: 'cement' },
@@ -343,6 +351,42 @@ export const PRESET_ASSEMBLIES: { label: string; spec: AssemblySpec }[] = [
       insulationType: 'lana_vidrio',
       insulationThicknessMm: 50,
       insulationDensityKgM3: 11,
+    },
+  },
+  {
+    label: 'Entrepiso Pino 2×6" + OSB 18 / RF 12.5',
+    spec: {
+      id: 'preset-entrepiso-madera',
+      code: 'EP-01',
+      name: 'Entrepiso madera 2×6" + OSB 18 mm + YC RF 12.5 mm',
+      category: 'entrepiso',
+      coreType: 'madera',
+      coreDepthMm: 140,
+      studConfig: 'simple',
+      spacingCm: 40,
+      faceABoards: [{ type: 'osb', thicknessMm: 18 }],
+      faceBBoards: [{ type: 'yc_rf', thicknessMm: 12.5 }],
+      insulationType: 'lana_vidrio',
+      insulationThicknessMm: 140,
+      insulationDensityKgM3: 14,
+    },
+  },
+  {
+    label: 'Losa H.A. 140 mm',
+    spec: {
+      id: 'preset-losa-ha140',
+      code: 'L-01',
+      name: 'Losa hormigón armado 140 mm',
+      category: 'losa',
+      coreType: 'hormigon',
+      coreDepthMm: 140,
+      studConfig: 'macizo',
+      spacingCm: 0,
+      faceABoards: [],
+      faceBBoards: [],
+      insulationType: 'ninguna',
+      insulationThicknessMm: 0,
+      insulationDensityKgM3: null,
     },
   },
 ];

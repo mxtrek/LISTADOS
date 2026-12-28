@@ -37,6 +37,7 @@ import {
   cloneFreeLayer,
   getCavityUsedMm,
   isCavityHatch,
+  isHorizontalCategory,
   isInsulationHatch,
   removeFreeLayerByRef,
   type CavityDropCheck,
@@ -1365,8 +1366,24 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
         </div>
 
         {/* Face A & B */}
-        {renderFaceSection('A', 'Cara A — Interior / Expuesta', 'Placas desde el interior hacia la estructura')}
-        {renderFaceSection('B', 'Cara B — Exterior / No expuesta', 'Placas hacia el exterior o recinto contiguo')}
+        {renderFaceSection(
+          'A',
+          isHorizontalCategory(spec.category)
+            ? 'Cara A — Superior / Exterior'
+            : 'Cara A — Interior / Expuesta',
+          isHorizontalCategory(spec.category)
+            ? 'Revestimiento o tablero superior sobre la estructura'
+            : 'Placas desde el interior hacia la estructura'
+        )}
+        {renderFaceSection(
+          'B',
+          isHorizontalCategory(spec.category)
+            ? 'Cara B — Inferior / Cielo'
+            : 'Cara B — Exterior / No expuesta',
+          isHorizontalCategory(spec.category)
+            ? 'Placas o cielo bajo la estructura (expuesta al fuego)'
+            : 'Placas hacia el exterior o recinto contiguo'
+        )}
 
         {/* Insulation */}
         <div className="space-y-3 pt-4 border-t border-slate-200">

@@ -11,7 +11,15 @@ export type CoreType =
 
 export type StudConfig = 'simple' | 'doble' | 'zigzag' | 'trebolillo' | 'macizo';
 
-export type WallCategory = 'divisorio' | 'interior' | 'perimetral' | 'estructural';
+export type WallCategory =
+  | 'divisorio'
+  | 'interior'
+  | 'perimetral'
+  | 'estructural'
+  | 'cielo'
+  | 'losa'
+  | 'entrepiso'
+  | 'techumbre';
 
 export type BoardFamily =
   | 'yeso_carton'
@@ -195,7 +203,7 @@ export interface AcousticSolution {
   code: string;
   title: string;
   editionType: 'generico' | 'marca';
-  scope: 'divisorio' | 'exterior' | 'interior';
+  scope: 'divisorio' | 'exterior' | 'interior' | 'horizontal';
   category: WallCategory;
   institution: string;
   mechanism: string;
@@ -206,6 +214,7 @@ export interface AcousticSolution {
   rw: number;
   rwC: number;
   rwCtr: number;
+  lnw?: number | null;
   surfaceMassKgM2: number | null;
   description: string;
   coreType: CoreType;
@@ -223,7 +232,7 @@ export interface AcousticSolution {
   spectrum: FrequencyBandPoint[];
 }
 
-export type MatchLevel = 'exacta' | 'alta' | 'parcial';
+export type MatchLevel = 'exacta' | 'alta' | 'modificable' | 'parcial';
 
 export interface MatchBreakdown {
   criterion: string;
@@ -239,6 +248,7 @@ export interface MatchResult<T> {
   breakdown: MatchBreakdown[];
   matchedTags: string[];
   diffTags: string[];
+  suggestionsTo100: string[];
 }
 
 export interface SavedAssembly {

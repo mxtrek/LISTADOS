@@ -30,11 +30,16 @@ import {
   computeTotalThicknessMm,
   findFreeLayerByRef,
   isCavityHatch,
+  isHorizontalCategory,
   removeFreeLayerByRef,
   type CavityDropCheck,
   type FreeLayerRef,
 } from '../data/catalogOptions';
 import { resolveFreeModeOptions } from '../data/hygrothermal';
+import {
+  HorizontalElevationContent,
+  computeHorizontalElevationMetrics,
+} from './HorizontalSectionSvg';
 
 interface SectionDiagramProps {
   spec: AssemblySpec;
@@ -124,6 +129,10 @@ export function SectionDiagram({
   const eifsMm = spec.eifsThicknessMm ?? 0;
 
   const isFreeMode = spec.mode === 'libres';
+  const isHorizontal = isHorizontalCategory(spec.category);
+  const horizMetrics = isHorizontal
+    ? computeHorizontalElevationMetrics(spec, verticalScale)
+    : null;
   const isHygrothermalActive = isFreeMode && resolveFreeModeOptions(spec).hygrothermalCalc;
   const freeLayers: FreeLayer[] = isFreeMode ? spec.freeLayers ?? [] : [];
   const getEffectiveFreeHatch = (layer: FreeLayer): FreeLayerHatch =>
@@ -238,7 +247,8 @@ export function SectionDiagram({
         ) / 10
       : spec.coreDepthMm;
 
-  const canDragInDiagram = isFreeMode && freeLayers.length > 0 && Boolean(onFreeLayersChange);
+  const canDragInDiagram =
+    !isHorizontal && isFreeMode && freeLayers.length > 0 && Boolean(onFreeLayersChange);
 
   const freeLayerRects = (() => {
     let cursorX = startX;
@@ -459,10 +469,12 @@ export function SectionDiagram({
   const handleCopyImage = async () => {
     const cloned = cloneCleanSvg();
     if (!cloned) return;
+    const outW = horizMetrics ? horizMetrics.vbWidth : vbWidth;
+    const outH = horizMetrics ? horizMetrics.vbHeight : vbHeight;
     const serializer = new XMLSerializer();
     cloned.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    cloned.setAttribute('width', String(vbWidth * 2));
-    cloned.setAttribute('height', String(vbHeight * 2));
+    cloned.setAttribute('width', String(outW * 2));
+    cloned.setAttribute('height', String(outH * 2));
     const source = serializer.serializeToString(cloned);
 
     try {
@@ -473,8 +485,8 @@ export function SectionDiagram({
         const img = new Image();
         img.onload = () => {
           const canvas = document.createElement('canvas');
-          canvas.width = vbWidth * 2;
-          canvas.height = vbHeight * 2;
+          canvas.width = outW * 2;
+          canvas.height = outH * 2;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
             URL.revokeObjectURL(svgUrl);
@@ -1370,11 +1382,16 @@ export function SectionDiagram({
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 print:px-3 print:py-1 print:border-slate-300">
         <div className="flex items-center gap-2 min-w-0">
           <h2 className="font-display text-base font-bold uppercase tracking-wide text-slate-900 truncate print:text-xs">
-            Corte en planta
+            {isHorizontal ? 'Corte en elevación' : 'Corte en planta'}
           </h2>
           {canDragInDiagram && (
             <span className="no-print text-[11px] font-medium text-slate-500 hidden sm:inline whitespace-nowrap">
               · Arrastra capas en el corte
+            </span>
+          )}
+          {isHorizontal && (
+            <span className="no-print text-[11px] font-medium text-slate-500 hidden sm:inline whitespace-nowrap">
+              · {spec.category === 'techumbre' ? 'Exterior arriba · Interior abajo' : 'Superior arriba · Cielo abajo'}
             </span>
           )}
         </div>
@@ -1549,7 +1566,9 @@ export function SectionDiagram({
                 <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
               )}
               <MoveVertical className="w-3.5 h-3.5 text-slate-500" />
-              <span className="font-medium">Aumentar desarrollo vertical</span>
+              <span className="font-medium">
+                {isHorizontal ? 'Aumentar desarrollo horizontal' : 'Aumentar desarrollo vertical'}
+              </span>
             </span>
             {verticalScale !== 1 && (
               <span className="font-mono text-[11px] tabular-nums text-blue-700">
@@ -1561,16 +1580,22 @@ export function SectionDiagram({
           {showVerticalOptions && (
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 pb-2.5 pt-1 pl-9 bg-white/60 border-t border-slate-100">
               <label className="flex items-center gap-2 text-slate-700 whitespace-nowrap">
-                <span className="font-medium">Desarrollo vertical</span>
+                <span className="font-medium">
+                  {isHorizontal ? 'Desarrollo horizontal' : 'Desarrollo vertical'}
+                </span>
                 <input
                   type="range"
                   min={1}
-                  max={2.2}
+                  max={isHorizontal ? 1.6 : 2.2}
                   step={0.1}
                   value={verticalScale}
                   onChange={(e) => setVerticalScale(parseFloat(e.target.value))}
                   className="w-32 h-1.5 accent-blue-700 cursor-pointer"
-                  aria-label="Desarrollo vertical del corte en planta"
+                  aria-label={
+                    isHorizontal
+                      ? 'Desarrollo horizontal del corte en elevación'
+                      : 'Desarrollo vertical del corte en planta'
+                  }
                 />
                 <span className="font-mono text-[11px] tabular-nums text-slate-600 w-8 text-right">
                   {verticalScale.toFixed(1)}×
@@ -1866,16 +1891,16 @@ export function SectionDiagram({
       <div className="drafting-grid p-3 overflow-x-auto print:p-1.5 print:overflow-visible">
         <svg
           ref={svgRef}
-          viewBox={`0 0 ${vbWidth} ${vbHeight}`}
+          viewBox={`0 0 ${horizMetrics ? horizMetrics.vbWidth : vbWidth} ${horizMetrics ? horizMetrics.vbHeight : vbHeight}`}
           className={`w-full h-auto block print:max-h-[232px] print:mx-auto ${
             svgDrag?.active ? 'cursor-grabbing select-none' : ''
           }`}
           style={canDragInDiagram ? { touchAction: 'none' } : undefined}
-          onPointerMove={handleSvgPointerMove}
-          onPointerUp={handleSvgPointerUp}
-          onPointerCancel={handleSvgPointerCancel}
+          onPointerMove={canDragInDiagram ? handleSvgPointerMove : undefined}
+          onPointerUp={canDragInDiagram ? handleSvgPointerUp : undefined}
+          onPointerCancel={canDragInDiagram ? handleSvgPointerCancel : undefined}
           role="img"
-          aria-label={`Corte constructivo en planta de ${spec.name}`}
+          aria-label={`Corte constructivo en ${isHorizontal ? 'elevación' : 'planta'} de ${spec.name}`}
         >
           <defs>
             <pattern id="hatch-gypsum" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform={`rotate(45) scale(${boardHatchScale})`}>
@@ -2015,6 +2040,10 @@ export function SectionDiagram({
             </linearGradient>
           </defs>
 
+          {isHorizontal && horizMetrics ? (
+            <HorizontalElevationContent spec={spec} metrics={horizMetrics} />
+          ) : (
+          <>
           {/* Subtle center axis */}
           <line
             x1={20}
@@ -3333,6 +3362,8 @@ export function SectionDiagram({
                 true
               )}
             </>
+          )}
+          </>
           )}
         </svg>
       </div>

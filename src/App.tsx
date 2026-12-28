@@ -6,6 +6,8 @@ import {
   BookmarkCheck,
   BookOpen,
   Database,
+  Layers,
+  Lightbulb,
   Mail,
   Printer,
   Share2,
@@ -23,6 +25,7 @@ import type {
 import {
   LOGO_PATH,
   PRESET_ASSEMBLIES,
+  buildFreeLayersFromSpec,
   cloneFreeLayer,
   computeTotalThicknessMm,
 } from './data/catalogOptions';
@@ -41,6 +44,7 @@ import { PrintTitleModal, buildDefaultWallTitle } from './components/PrintTitleM
 import { PrintCatalogSummary } from './components/PrintCatalogSummary';
 import { ShareDetailModal } from './components/ShareDetailModal';
 import { ExternalReportModal } from './components/ExternalReportModal';
+import { SolutionProposer } from './components/SolutionProposer';
 import { decodeSpecFromHash } from './utils/shareLink';
 import { resolveFreeModeOptions } from './data/hygrothermal';
 
@@ -114,6 +118,9 @@ export default function App() {
   const [isExternalModalOpen, setIsExternalModalOpen] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
+  const [showStartOverlay, setShowStartOverlay] = useState<boolean>(() => !initialSharedSpec);
+  const [workspaceMode, setWorkspaceMode] = useState<'disenar' | 'proponer' | 'libres'>('disenar');
+  const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const leftPaneRef = useRef<HTMLElement>(null);
   const rightPaneRef = useRef<HTMLElement>(null);
   const defaultDocTitleRef = useRef<string>(document.title || 'Soluciones Constructivas');
@@ -125,6 +132,8 @@ export default function App() {
       if (!decoded) return;
       setSpec(decoded);
       setSharedBannerName(decoded.name);
+      setShowStartOverlay(false);
+      setWorkspaceMode(decoded.mode === 'libres' ? 'libres' : 'disenar');
       setView('configurador');
     };
     window.addEventListener('hashchange', onHashChange);
@@ -360,46 +369,102 @@ export default function App() {
     window.setTimeout(() => setJustSaved(false), 1800);
   };
 
-  const handleLoadFireSolution = (sol: FireSolution) => {
-    setSpec({
-      id: `fire-${sol.id}`,
-      code: sol.code,
-      name: sol.title,
-      category: sol.category,
-      coreType: sol.coreType,
-      coreDepthMm: sol.coreDepthMm,
-      studConfig: sol.studConfig,
-      spacingCm: sol.spacingCm ?? 0,
-      faceABoards: sol.faceA.map((b) => ({ ...b })),
-      faceBBoards: sol.faceB.map((b) => ({ ...b })),
-      insulationType: sol.insulationType,
-      insulationThicknessMm: sol.insulationThicknessMm,
-      insulationDensityKgM3: sol.insulationDensityKgM3,
-      doubleInsulation: sol.doubleInsulation,
-      eifsThicknessMm: sol.eifsThicknessMm,
+  const handleStartDesigner = () => {
+    setSpec((prev) => ({ ...prev, mode: 'listados' }));
+    setWorkspaceMode('disenar');
+    setShowStartOverlay(false);
+    setView('configurador');
+    scrollPanesToTop();
+  };
+
+  const handleStartProposer = () => {
+    setWorkspaceMode('proponer');
+    setShowStartOverlay(false);
+    setView('configurador');
+    scrollPanesToTop();
+  };
+
+  const handleStartFreeLayers = () => {
+    setSpec((prev) => {
+      const nextLayers =
+        prev.freeLayers && prev.freeLayers.length > 0
+          ? prev.freeLayers
+          : buildFreeLayersFromSpec(prev);
+      return {
+        ...prev,
+        mode: 'libres',
+        freeLayers: nextLayers,
+        freeModeOptions: resolveFreeModeOptions(prev),
+      };
     });
+    setWorkspaceMode('libres');
+    setShowStartOverlay(false);
+    setView('configurador');
+    scrollPanesToTop();
+  };
+
+  const specFromFire = (sol: FireSolution): AssemblySpec => ({
+    id: `fire-${sol.id}`,
+    code: sol.code,
+    name: sol.title,
+    category: sol.category,
+    coreType: sol.coreType,
+    coreDepthMm: sol.coreDepthMm,
+    studConfig: sol.studConfig,
+    spacingCm: sol.spacingCm ?? 0,
+    faceABoards: sol.faceA.map((b) => ({ ...b })),
+    faceBBoards: sol.faceB.map((b) => ({ ...b })),
+    insulationType: sol.insulationType,
+    insulationThicknessMm: sol.insulationThicknessMm,
+    insulationDensityKgM3: sol.insulationDensityKgM3,
+    doubleInsulation: sol.doubleInsulation,
+    eifsThicknessMm: sol.eifsThicknessMm,
+  });
+
+  const specFromAcoustic = (sol: AcousticSolution): AssemblySpec => ({
+    id: `ac-${sol.id}`,
+    code: sol.code,
+    name: sol.title,
+    category: sol.category,
+    coreType: sol.coreType,
+    coreDepthMm: sol.coreDepthMm,
+    studConfig: sol.studConfig,
+    spacingCm: sol.spacingCm ?? 0,
+    faceABoards: sol.faceA.map((b) => ({ ...b })),
+    faceBBoards: sol.faceB.map((b) => ({ ...b })),
+    insulationType: sol.insulationType,
+    insulationThicknessMm: sol.insulationThicknessMm,
+    insulationDensityKgM3: sol.insulationDensityKgM3,
+    doubleInsulation: sol.doubleInsulation,
+    eifsThicknessMm: sol.eifsThicknessMm,
+  });
+
+  const handlePreviewFireProposal = (sol: FireSolution) => {
+    setSpec(specFromFire(sol));
+    setSelectedProposalId(`fire-${sol.id}`);
+    setShowStartOverlay(false);
+  };
+
+  const handlePreviewAcousticProposal = (sol: AcousticSolution) => {
+    setSpec(specFromAcoustic(sol));
+    setSelectedProposalId(`ac-${sol.id}`);
+    setShowStartOverlay(false);
+  };
+
+  const handleLoadFireSolution = (sol: FireSolution) => {
+    setSpec(specFromFire(sol));
+    setSelectedProposalId(`fire-${sol.id}`);
+    setWorkspaceMode('disenar');
+    setShowStartOverlay(false);
     setView('configurador');
     scrollPanesToTop();
   };
 
   const handleLoadAcousticSolution = (sol: AcousticSolution) => {
-    setSpec({
-      id: `ac-${sol.id}`,
-      code: sol.code,
-      name: sol.title,
-      category: sol.category,
-      coreType: sol.coreType,
-      coreDepthMm: sol.coreDepthMm,
-      studConfig: sol.studConfig,
-      spacingCm: sol.spacingCm ?? 0,
-      faceABoards: sol.faceA.map((b) => ({ ...b })),
-      faceBBoards: sol.faceB.map((b) => ({ ...b })),
-      insulationType: sol.insulationType,
-      insulationThicknessMm: sol.insulationThicknessMm,
-      insulationDensityKgM3: sol.insulationDensityKgM3,
-      doubleInsulation: sol.doubleInsulation,
-      eifsThicknessMm: sol.eifsThicknessMm,
-    });
+    setSpec(specFromAcoustic(sol));
+    setSelectedProposalId(`ac-${sol.id}`);
+    setWorkspaceMode('disenar');
+    setShowStartOverlay(false);
     setView('configurador');
     scrollPanesToTop();
   };
@@ -414,6 +479,8 @@ export default function App() {
     });
     setExternalReport(cloneExternalReport(entry.externalReport));
     setPrintTitle(entry.printTitle || entry.externalReport?.title || '');
+    setWorkspaceMode(savedSpec.mode === 'libres' ? 'libres' : 'disenar');
+    setShowStartOverlay(false);
     setView('configurador');
     scrollPanesToTop();
   };
@@ -485,25 +552,54 @@ export default function App() {
 
           {/* Center: Navigation */}
           <nav className="flex items-center gap-1 overflow-x-auto">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = view === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setView(item.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'bg-slate-100 text-slate-900 font-semibold'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  {item.label}
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              onClick={() => {
+                setView('configurador');
+                setWorkspaceMode(spec.mode === 'libres' ? 'libres' : 'disenar');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'configurador' && workspaceMode !== 'proponer'
+                  ? 'bg-slate-100 text-slate-900 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              Configurador
+            </button>
+            <button
+              type="button"
+              onClick={handleStartProposer}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'configurador' && workspaceMode === 'proponer'
+                  ? 'bg-blue-50 text-blue-900 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+              Propuestas
+            </button>
+            {navItems
+              .filter((item) => item.id !== 'configurador')
+              .map((item) => {
+                const Icon = item.icon;
+                const active = view === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setView(item.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-slate-100 text-slate-900 font-semibold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    {item.label}
+                  </button>
+                );
+              })}
           </nav>
 
           {/* Right: Share & Save actions */}
@@ -573,9 +669,9 @@ export default function App() {
           >
             <aside
               ref={leftPaneRef}
-              className={`lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll space-y-3 no-print ${
+              className={`lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll space-y-3 no-print transition-opacity ${
                 isPrintPreview ? 'hidden' : ''
-              }`}
+              } ${showStartOverlay ? 'order-2 lg:order-1 opacity-60 pointer-events-none select-none' : ''}`}
             >
               {sharedBannerName && (
                 <div className="flex items-start justify-between gap-2 bg-blue-50 border border-blue-200 text-blue-900 rounded-md px-3 py-2 text-[11px] leading-snug">
@@ -593,7 +689,23 @@ export default function App() {
                   </button>
                 </div>
               )}
-              <AssemblyForm spec={spec} onChange={setSpec} />
+              {workspaceMode === 'proponer' ? (
+                <SolutionProposer
+                  fireSolutions={FIRE_SOLUTIONS}
+                  acousticSolutions={ACOUSTIC_SOLUTIONS}
+                  selectedSolutionId={selectedProposalId}
+                  onPreviewFire={handlePreviewFireProposal}
+                  onPreviewAcoustic={handlePreviewAcousticProposal}
+                  onOpenInConfigurator={(sol, kind) =>
+                    kind === 'fire'
+                      ? handleLoadFireSolution(sol as FireSolution)
+                      : handleLoadAcousticSolution(sol as AcousticSolution)
+                  }
+                  onBackToDesigner={handleStartDesigner}
+                />
+              ) : (
+                <AssemblyForm spec={spec} onChange={setSpec} />
+              )}
 
               <footer className="bg-white border border-slate-200 rounded-md p-3.5 flex items-start gap-3">
                 <img
@@ -663,9 +775,95 @@ export default function App() {
               className={
                 isPrintPreview
                   ? 'bg-white border border-slate-300 shadow-lg rounded-md p-6 flex flex-col gap-3 min-h-[1060px] print:min-h-0 print:border-0 print:shadow-none print:rounded-none print:p-0 print:gap-0 print:block print-sheet-wrapper'
-                  : 'space-y-4 min-w-0 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll print:overflow-visible print:h-auto print:py-0 print:space-y-0 print-sheet-wrapper'
+                  : `relative space-y-4 min-w-0 lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll print:overflow-visible print:h-auto print:py-0 print:space-y-0 print-sheet-wrapper ${
+                      showStartOverlay ? 'order-1 lg:order-2 lg:overflow-hidden' : ''
+                    }`
               }
             >
+              {/* Initial start overlay shown over a blurred detail preview */}
+              {showStartOverlay && !isPrintPreview && (
+                <div className="no-print absolute inset-0 z-20 flex items-center justify-center p-4 lg:p-6 bg-white/45 backdrop-blur-[2px] rounded-md">
+                  <div className="w-full max-w-xl bg-white/95 border border-slate-200 shadow-xl rounded-xl p-6 sm:p-7 text-center space-y-5">
+                    <div className="space-y-1.5">
+                      <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-blue-700">
+                        Soluciones Constructivas
+                      </div>
+                      <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-slate-900 leading-tight">
+                        ¿Cómo quieres comenzar?
+                      </h2>
+                      <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+                        Elige una modalidad para configurar tu detalle constructivo, evaluar listados oficiales o analizar capas libres.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+                      <button
+                        type="button"
+                        onClick={handleStartDesigner}
+                        className="group flex flex-col gap-2.5 p-4 rounded-lg border border-slate-200 bg-white hover:border-blue-600 hover:bg-blue-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                      >
+                        <div className="w-9 h-9 rounded-lg bg-slate-900 text-white group-hover:bg-blue-700 flex items-center justify-center transition-colors">
+                          <SlidersHorizontal className="w-4 h-4" />
+                        </div>
+                        <div className="space-y-0.5">
+                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                            Diseñar una solución
+                          </div>
+                          <div className="text-[11px] text-slate-600 leading-snug">
+                            Configura muros, cielos, losas, entrepisos o techumbres con listados oficiales.
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleStartProposer}
+                        className="group flex flex-col gap-2.5 p-4 rounded-lg border border-blue-200 bg-blue-50/40 hover:border-blue-700 hover:bg-blue-50 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                      >
+                        <div className="w-9 h-9 rounded-lg bg-blue-700 text-white group-hover:bg-blue-800 flex items-center justify-center transition-colors">
+                          <Lightbulb className="w-4 h-4" />
+                        </div>
+                        <div className="space-y-0.5">
+                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                            Proponer soluciones
+                          </div>
+                          <div className="text-[11px] text-slate-600 leading-snug">
+                            Elige F, resistencia acústica y núcleo para ver alternativas al instante.
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleStartFreeLayers}
+                        className="group flex flex-col gap-2.5 p-4 rounded-lg border border-slate-200 bg-white hover:border-emerald-600 hover:bg-emerald-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                      >
+                        <div className="w-9 h-9 rounded-lg bg-emerald-700 text-white group-hover:bg-emerald-800 flex items-center justify-center transition-colors">
+                          <Layers className="w-4 h-4" />
+                        </div>
+                        <div className="space-y-0.5">
+                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                            Capas libres
+                          </div>
+                          <div className="text-[11px] text-slate-600 leading-snug">
+                            Arma capas personalizadas con cálculo térmico e higrotérmico Glaser.
+                          </div>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div
+                className={
+                  showStartOverlay && !isPrintPreview
+                    ? 'space-y-4 blur-[6px] opacity-65 pointer-events-none select-none scale-[1.01] transition-all print:blur-0 print:opacity-100 print:scale-100'
+                    : isPrintPreview
+                    ? 'flex flex-col gap-3 flex-1 print:block print:gap-0'
+                    : 'space-y-4 print:space-y-0'
+                }
+              >
               {/* Print-only executive header (logo top + wall title) */}
               <div
                 className={`${
@@ -993,6 +1191,7 @@ export default function App() {
                   </div>
                 </div>
               )}
+              </div>
             </section>
           </div>
         )}

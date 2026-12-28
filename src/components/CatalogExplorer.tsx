@@ -1,7 +1,12 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, Flame, Search, Volume2, Wand2 } from 'lucide-react';
 import type { AcousticSolution, FireRating, FireSolution } from '../types/assembly';
-import { CORE_MAP, PDF_PATHS, formatBoardsSummary } from '../data/catalogOptions';
+import {
+  CORE_MAP,
+  PDF_PATHS,
+  formatBoardsSummary,
+  isHorizontalCategory,
+} from '../data/catalogOptions';
 
 interface CatalogExplorerProps {
   fireSolutions: FireSolution[];
@@ -20,10 +25,18 @@ export function CatalogExplorer({
   const [query, setQuery] = useState('');
   const [ratingFilter, setRatingFilter] = useState<string>('todos');
   const [coreFilter, setCoreFilter] = useState<string>('todos');
+  const [categoryFilter, setCategoryFilter] = useState<string>('todos');
+
+  const matchesCategory = (cat: FireSolution['category']) => {
+    if (categoryFilter === 'todos') return true;
+    if (categoryFilter === 'muros') return !isHorizontalCategory(cat);
+    return cat === categoryFilter;
+  };
 
   const fireFiltered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return fireSolutions.filter((s) => {
+      if (!matchesCategory(s.category)) return false;
       if (ratingFilter !== 'todos' && s.fireRating !== ratingFilter) return false;
       if (coreFilter !== 'todos' && s.coreType !== coreFilter) return false;
       if (q) {
@@ -32,11 +45,12 @@ export function CatalogExplorer({
       }
       return true;
     });
-  }, [fireSolutions, query, ratingFilter, coreFilter]);
+  }, [fireSolutions, query, ratingFilter, coreFilter, categoryFilter]);
 
   const acousticFiltered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return acousticSolutions.filter((s) => {
+      if (!matchesCategory(s.category)) return false;
       if (coreFilter !== 'todos' && s.coreType !== coreFilter) return false;
       if (q) {
         const hay = `${s.code} ${s.title} ${s.institution} ${s.description}`.toLowerCase();
@@ -44,7 +58,7 @@ export function CatalogExplorer({
       }
       return true;
     });
-  }, [acousticSolutions, query, coreFilter]);
+  }, [acousticSolutions, query, coreFilter, categoryFilter]);
 
   const fireRatings: FireRating[] = ['F-15', 'F-30', 'F-60', 'F-90', 'F-120', 'F-150', 'F-180', 'F-240'];
 
@@ -57,7 +71,7 @@ export function CatalogExplorer({
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {fireSolutions.length} soluciones indexadas de Fuego (LOCF ED17-2025) y{' '}
-            {acousticSolutions.length} soluciones verticales Acústicas (LOSCAA ED13-2024).
+            {acousticSolutions.length} soluciones Acústicas (LOSCAA ED13-2024: muros, losas y entrepisos).
           </p>
         </div>
 
@@ -121,6 +135,20 @@ export function CatalogExplorer({
                 className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-600"
               />
             </div>
+
+            <select
+              aria-label="Filtrar por tipo de elemento"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="text-xs text-slate-700 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:border-blue-600"
+            >
+              <option value="todos">Todos los elementos</option>
+              <option value="muros">Muros / tabiques</option>
+              <option value="cielo">Cielos</option>
+              <option value="losa">Losas</option>
+              <option value="entrepiso">Entrepisos</option>
+              <option value="techumbre">Techumbres</option>
+            </select>
 
             <select
               aria-label="Filtrar por núcleo"
