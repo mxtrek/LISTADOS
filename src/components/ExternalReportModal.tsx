@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bookmark,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -40,6 +41,7 @@ interface ExternalReportModalProps {
   onCancel: () => void;
   onApply: (data: ExternalReportData | null) => void;
   onApplyAndPrint: (data: ExternalReportData) => void;
+  onSaveFullReport?: (data: ExternalReportData | null) => void;
 }
 
 const COND_OPTIONS: { value: DitecCondensationStatus; label: string }[] = [
@@ -56,6 +58,7 @@ export function ExternalReportModal({
   onCancel,
   onApply,
   onApplyAndPrint,
+  onSaveFullReport,
 }: ExternalReportModalProps) {
   const defaultTitle = useMemo(() => buildDefaultWallTitle(spec), [spec]);
   const [draft, setDraft] = useState<ExternalReportData>(() => {
@@ -1648,6 +1651,16 @@ export function ExternalReportModal({
             >
               Aplicar al detalle
             </button>
+            {onSaveFullReport && (
+              <button
+                type="button"
+                onClick={() => onSaveFullReport(hasAnyExternalEnabled ? buildCleanDraft() : null)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded hover:bg-emerald-100 cursor-pointer"
+              >
+                <Bookmark className="w-3.5 h-3.5" />
+                Guardar reporte
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onApplyAndPrint(buildCleanDraft())}

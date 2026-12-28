@@ -1867,7 +1867,7 @@ export function SectionDiagram({
         <svg
           ref={svgRef}
           viewBox={`0 0 ${vbWidth} ${vbHeight}`}
-          className={`w-full h-auto block print:max-h-[255px] print:mx-auto ${
+          className={`w-full h-auto block print:max-h-[232px] print:mx-auto ${
             svgDrag?.active ? 'cursor-grabbing select-none' : ''
           }`}
           style={canDragInDiagram ? { touchAction: 'none' } : undefined}

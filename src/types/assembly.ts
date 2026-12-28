@@ -253,6 +253,8 @@ export interface SavedAssembly {
   thermalU?: number;
   thermalRt?: number;
   sdTotalM?: number | 'inf' | null;
+  printTitle?: string;
+  externalReport?: ExternalReportData | null;
 }
 
 export type DitecCondensationStatus =

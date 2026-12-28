@@ -116,7 +116,7 @@ function GlaserChart({
         </div>
       </div>
 
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto min-w-[420px] block print:min-w-0 print:max-h-[145px]">
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto min-w-[420px] block print:min-w-0 print:max-h-[135px]">
         {yTicks.map((tick) => {
           const y = yFor(tick);
           return (
@@ -471,26 +471,26 @@ export function HygrothermalPanel({
   const InterstitialIcon = interstitialStatus.icon;
 
   return (
-    <div className="bg-white border border-slate-200 rounded-md overflow-hidden print-card print:border-slate-300">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 bg-slate-50/70 print:px-3 print:py-1.5 print:border-slate-300">
-        <div className="flex items-center gap-2">
-          <Thermometer className="w-4 h-4 text-emerald-700 shrink-0 print:w-3.5 print:h-3.5" />
-          <h2 className="font-display text-base font-bold uppercase tracking-wide text-slate-900 print:text-xs">
-            Higrotermia por cálculo · NCh 853 / NCh 1973
-          </h2>
+    <div className="bg-white border border-slate-200 rounded-md overflow-hidden print:border-0 print:rounded-none print:overflow-visible">
+      <div className="print-avoid-break print:border print:border-slate-300 print:rounded-md print:overflow-hidden">
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 bg-slate-50/70 print:px-3 print:py-1.5 print:border-slate-300">
+          <div className="flex items-center gap-2">
+            <Thermometer className="w-4 h-4 text-emerald-700 shrink-0 print:w-3.5 print:h-3.5" />
+            <h2 className="font-display text-base font-bold uppercase tracking-wide text-slate-900 print:text-xs">
+              Higrotermia por cálculo · NCh 853 / NCh 1973
+            </h2>
+          </div>
+          <span className="font-mono text-[11px] text-slate-500 print:text-[9px]">
+            {locationInfo.label}
+            {locationInfo.zoneLabel ? ` (${locationInfo.zoneLabel})` : ''} · Ti {result.climate.tiC}°C /{' '}
+            {result.climate.hriPct}% · Te {result.climate.teC}°C / {result.climate.hrePct}%
+          </span>
         </div>
-        <span className="font-mono text-[11px] text-slate-500 print:text-[9px]">
-          {locationInfo.label}
-          {locationInfo.zoneLabel ? ` (${locationInfo.zoneLabel})` : ''} · Ti {result.climate.tiC}°C /{' '}
-          {result.climate.hriPct}% · Te {result.climate.teC}°C / {result.climate.hrePct}%
-        </span>
-      </div>
 
-      {/* Main body */}
-      <div className="p-4 space-y-4 print:p-2.5 print:space-y-2">
         {/* KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 print:grid-cols-4 print:gap-1.5">
+        <div className="p-4 pb-0 print:p-2 print:pb-2">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 print:grid-cols-4 print:gap-1.5">
           <div className="bg-white border border-slate-200 rounded-md px-3.5 py-2.5 print:px-2.5 print:py-1.5 print:border-slate-300">
             <div className="flex items-center justify-between gap-1 font-display text-xs font-bold uppercase tracking-wider text-slate-500 print:text-[9.5px]">
               <span>Resistencia térmica (Rt)</span>
@@ -639,7 +639,11 @@ export function HygrothermalPanel({
             </div>
           </div>
         </div>
+      </div>
+      </div>
 
+      {/* Remaining body sections (paginate cleanly across pages) */}
+      <div className="p-4 space-y-4 print:px-0 print:pt-2 print:pb-0 print:space-y-2">
         {/* External report reference strip (THERM & DITEC) */}
         {(activeTherm ||
           activeDitec ||
@@ -951,7 +955,7 @@ export function HygrothermalPanel({
       </div>
 
       {/* Compact print-only conditions footer */}
-      <div className="hidden print:flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-t border-slate-300 bg-slate-50 text-[8.5px] text-slate-600 font-mono">
+      <div className="hidden print:flex flex-wrap items-center justify-between gap-2 mt-2 px-3 py-1.5 border border-slate-300 rounded bg-slate-50 text-[8.5px] text-slate-600 font-mono print-avoid-break">
         <span>
           Emplazamiento: <strong className="text-slate-900">{locationInfo.label}</strong>
           {locationInfo.zoneLabel ? ` (${locationInfo.zoneLabel})` : ''} · Ti {result.climate.tiC}°C / HRi{' '}

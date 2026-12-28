@@ -48,6 +48,36 @@ type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas';
 
 const STORAGE_KEY = 'escantillon_saved_v1';
 
+function cloneExternalReport(
+  report: ExternalReportData | null | undefined
+): ExternalReportData | null {
+  if (!report) return null;
+  return {
+    ...report,
+    therm: { ...report.therm },
+    ditec: { ...report.ditec },
+  };
+}
+
+function compactSavedForStorage(items: SavedAssembly[]): SavedAssembly[] {
+  return items.map((entry) => {
+    if (!entry.externalReport) return entry;
+    const therm = { ...entry.externalReport.therm };
+    const ditec = { ...entry.externalReport.ditec };
+    // Avoid duplicating full raw uncropped image or unused full-page PDF render when storage is tight
+    if (therm.autoCropEnabled && therm.imageDataUrl) {
+      delete therm.imageRawDataUrl;
+    }
+    if (!ditec.includeAttachment && ditec.snippetImageDataUrl) {
+      delete ditec.previewImageDataUrl;
+    }
+    return {
+      ...entry,
+      externalReport: { ...entry.externalReport, therm, ditec },
+    };
+  });
+}
+
 function loadInitialSaved(): SavedAssembly[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -83,6 +113,7 @@ export default function App() {
   const [externalReport, setExternalReport] = useState<ExternalReportData | null>(null);
   const [isExternalModalOpen, setIsExternalModalOpen] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [storageWarning, setStorageWarning] = useState(false);
   const leftPaneRef = useRef<HTMLElement>(null);
   const rightPaneRef = useRef<HTMLElement>(null);
   const defaultDocTitleRef = useRef<string>(document.title || 'Soluciones Constructivas');
@@ -214,6 +245,18 @@ export default function App() {
     triggerPrintWithTitle(cleanTitle, true);
   };
 
+  const handleSaveFromExternalModal = (next: ExternalReportData | null) => {
+    const cloned = cloneExternalReport(next);
+    flushSync(() => {
+      setExternalReport(cloned);
+      if (cloned?.title) {
+        setPrintTitle(cloned.title);
+      }
+      setIsExternalModalOpen(false);
+      setIsSaveModalOpen(true);
+    });
+  };
+
   const handleThermOverlayChange = (patch: Partial<ThermReportData>) => {
     setExternalReport((prev) =>
       prev ? { ...prev, therm: { ...prev.therm, ...patch } } : prev
@@ -238,8 +281,17 @@ export default function App() {
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(savedItems));
+      setStorageWarning(false);
     } catch {
-      // Ignore storage quota issues silently
+      try {
+        window.localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(compactSavedForStorage(savedItems))
+        );
+        setStorageWarning(false);
+      } catch {
+        setStorageWarning(true);
+      }
     }
   }, [savedItems]);
 
@@ -289,9 +341,19 @@ export default function App() {
       thermalU: payload.thermalU,
       thermalRt: payload.thermalRt,
       sdTotalM: payload.sdTotalM,
+      printTitle: printTitle.trim() || externalReport?.title?.trim() || payload.name,
+      externalReport: cloneExternalReport(
+        hasActiveExternalReport && externalReport
+          ? { ...externalReport, title: payload.name }
+          : externalReport
+      ),
     };
 
     setSpec((prev) => ({ ...prev, name: payload.name }));
+    setPrintTitle(payload.name);
+    if (hasActiveExternalReport && externalReport) {
+      setExternalReport((prev) => (prev ? { ...prev, title: payload.name } : prev));
+    }
     setSavedItems((prev) => [entry, ...prev]);
     setIsSaveModalOpen(false);
     setJustSaved(true);
@@ -342,22 +404,25 @@ export default function App() {
     scrollPanesToTop();
   };
 
-  const handleLoadSaved = (savedSpec: AssemblySpec) => {
+  const handleLoadSaved = (entry: SavedAssembly) => {
+    const savedSpec = entry.spec;
     setSpec({
       ...savedSpec,
       faceABoards: savedSpec.faceABoards.map((b) => ({ ...b })),
       faceBBoards: savedSpec.faceBBoards.map((b) => ({ ...b })),
       freeLayers: savedSpec.freeLayers?.map((l) => cloneFreeLayer(l)),
     });
+    setExternalReport(cloneExternalReport(entry.externalReport));
+    setPrintTitle(entry.printTitle || entry.externalReport?.title || '');
     setView('configurador');
     scrollPanesToTop();
   };
 
-  const handleDuplicateSaved = (savedSpec: AssemblySpec) => {
+  const handleDuplicateSaved = (entry: SavedAssembly) => {
+    const savedSpec = entry.spec;
     const copyId = `det-${Date.now()}`;
-    const original = savedItems.find((i) => i.spec.id === savedSpec.id);
     const duplicated: SavedAssembly = {
-      ...(original ?? { spec: savedSpec, savedAt: new Date().toISOString() }),
+      ...entry,
       spec: {
         ...savedSpec,
         id: copyId,
@@ -367,6 +432,8 @@ export default function App() {
         faceBBoards: savedSpec.faceBBoards.map((b) => ({ ...b })),
         freeLayers: savedSpec.freeLayers?.map((l) => cloneFreeLayer(l, true)),
       },
+      printTitle: entry.printTitle ? `${entry.printTitle} (copia)` : undefined,
+      externalReport: cloneExternalReport(entry.externalReport),
       savedAt: new Date().toISOString(),
     };
     setSavedItems((prev) => [duplicated, ...prev]);
@@ -467,12 +534,27 @@ export default function App() {
               ) : (
                 <>
                   <Bookmark className="w-3.5 h-3.5" />
-                  Guardar detalle
+                  {hasActiveExternalReport ? 'Guardar reporte' : 'Guardar detalle'}
                 </>
               )}
             </button>
           </div>
         </div>
+        {storageWarning && (
+          <div className="bg-amber-50 border-t border-amber-200 px-4 lg:px-6 py-1.5 text-[11px] text-amber-900 flex items-center justify-between gap-2">
+            <span>
+              El almacenamiento del navegador está lleno por las imágenes adjuntas. Exporta tus reportes a JSON desde «Guardados» para no perder cambios.
+            </span>
+            <button
+              type="button"
+              onClick={() => setStorageWarning(false)}
+              className="text-amber-700 hover:text-amber-950 p-0.5 cursor-pointer"
+              aria-label="Cerrar aviso"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Main content */}
@@ -553,7 +635,7 @@ export default function App() {
                       Presiona <kbd className="px-1.5 py-0.5 font-mono text-[10px] bg-white border border-amber-300 rounded">Ctrl + P</kbd> para imprimir esta lámina, o abre la app en una pestaña independiente.
                     </>
                   ) : (
-                    <span>Vista previa de la ficha técnica vertical (1 lámina).</span>
+                    <span>Vista previa de la ficha técnica vertical.</span>
                   )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -799,7 +881,7 @@ export default function App() {
                 );
               })()}
 
-              {/* Print-only footer pinned to the bottom of the single portrait sheet */}
+              {/* Print-only footer (normative citations removed; real page counter rendered via @page) */}
               <div
                 className={`${
                   isPrintPreview ? 'flex mt-auto' : 'hidden print:flex'
@@ -818,9 +900,11 @@ export default function App() {
                 </div>
                 <div className="text-right leading-snug text-[9px] text-slate-600">
                   <div className="font-medium text-blue-800">mampuero@runbox.com</div>
-                  <div className="font-mono text-[8px] text-slate-500 mt-0.5">
-                    NCh 853 · NCh 1973 · Res. Ex. 1802 · Art. 4.1.10 OGUC
-                  </div>
+                  {isPrintPreview && (
+                    <div className="font-mono text-[8px] text-slate-500 mt-0.5 print:hidden">
+                      1/{hasDitecAnnexPage ? 2 : 1}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -851,7 +935,7 @@ export default function App() {
                     </div>
                     <div className="text-right shrink-0 font-mono text-[8.5px] text-slate-600 leading-snug">
                       <div className="font-semibold text-slate-900">
-                        Página 2 de 2
+                        Anexo externo
                       </div>
                       <div>{externalReport.ditec.fileName || 'Planilla DITEC'}</div>
                       {(externalReport.ditec.pageCount ?? 1) > 1 && (
@@ -903,7 +987,8 @@ export default function App() {
                       </div>
                     </div>
                     <div className="text-right font-mono text-[8px] text-slate-500">
-                      Anexo externo adjunto · Res. Ex. 1802 / NCh 1973
+                      <div>Anexo externo adjunto</div>
+                      {isPrintPreview && <div className="print:hidden">2/2</div>}
                     </div>
                   </div>
                 </div>
@@ -941,6 +1026,8 @@ export default function App() {
           spec={spec}
           topFire={fireResults[0]}
           topAcoustic={acousticResults[0]}
+          externalReport={externalReport}
+          printTitle={printTitle}
           onCancel={() => setIsSaveModalOpen(false)}
           onConfirm={handleConfirmSave}
         />
@@ -969,6 +1056,7 @@ export default function App() {
           onCancel={() => setIsExternalModalOpen(false)}
           onApply={handleApplyExternalReport}
           onApplyAndPrint={handleApplyAndPrintExternalReport}
+          onSaveFullReport={handleSaveFromExternalModal}
         />
       )}
     </div>

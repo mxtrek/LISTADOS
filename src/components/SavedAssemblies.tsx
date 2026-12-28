@@ -8,7 +8,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { AssemblySpec, SavedAssembly } from '../types/assembly';
+import type { AssemblySpec, ExternalReportData, SavedAssembly } from '../types/assembly';
 import {
   CORE_MAP,
   INSULATION_MAP,
@@ -19,9 +19,9 @@ import {
 
 interface SavedAssembliesProps {
   items: SavedAssembly[];
-  onLoad: (spec: AssemblySpec) => void;
+  onLoad: (entry: SavedAssembly) => void;
   onShare?: (spec: AssemblySpec) => void;
-  onDuplicate: (spec: AssemblySpec) => void;
+  onDuplicate: (entry: SavedAssembly) => void;
   onDelete: (id: string) => void;
   onImport: (imported: SavedAssembly[]) => void;
   onGoBuilder: () => void;
@@ -103,6 +103,11 @@ function normalizeImportedEntry(raw: unknown, idx: number): SavedAssembly | null
     sdTotalM:
       hasSpec && (typeof obj.sdTotalM === 'number' || obj.sdTotalM === 'inf' || obj.sdTotalM === null)
         ? obj.sdTotalM
+        : undefined,
+    printTitle: hasSpec && typeof obj.printTitle === 'string' ? obj.printTitle : undefined,
+    externalReport:
+      hasSpec && obj.externalReport && typeof obj.externalReport === 'object'
+        ? (obj.externalReport as ExternalReportData)
         : undefined,
   };
 }
@@ -325,6 +330,21 @@ export function SavedAssemblies({
                           </span>
                         </>
                       )}
+                      {entry.externalReport &&
+                        (entry.externalReport.therm?.enabled ||
+                          entry.externalReport.ditec?.enabled) && (
+                          <>
+                            <span className="text-slate-300">·</span>
+                            <span className="font-mono text-[10px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.2">
+                              {[
+                                entry.externalReport.therm?.enabled ? 'THERM' : null,
+                                entry.externalReport.ditec?.enabled ? 'DITEC' : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' + ')}
+                            </span>
+                          </>
+                        )}
                     </div>
                     <h3 className="text-sm font-semibold text-slate-900 mt-1 leading-snug">
                       {spec.name}
@@ -394,7 +414,7 @@ export function SavedAssemblies({
               <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => onLoad(spec)}
+                  onClick={() => onLoad(entry)}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
@@ -422,7 +442,7 @@ export function SavedAssemblies({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onDuplicate(spec)}
+                  onClick={() => onDuplicate(entry)}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Copy className="w-3.5 h-3.5" />

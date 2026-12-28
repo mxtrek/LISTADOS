@@ -56,7 +56,17 @@
 
 @page {
   size: portrait;
-  margin: 8mm 10mm;
+  margin: 8mm 10mm 13mm 10mm;
+
+  @bottom-right {
+    content: counter(page) "/" counter(pages);
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 7.5pt;
+    font-weight: 500;
+    color: #475569;
+    vertical-align: top;
+    padding-top: 2mm;
+  }
 }
 
 @media print {
@@ -94,7 +104,7 @@
   .print-sheet-wrapper {
     display: flex !important;
     flex-direction: column !important;
-    min-height: 256mm !important;
+    min-height: 0 !important;
     justify-content: flex-start !important;
     gap: 8px !important;
     padding: 0 !important;
@@ -102,7 +112,7 @@
   }
 
   .print-sheet-footer {
-    margin-top: auto !important;
+    margin-top: 10px !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
@@ -124,7 +134,7 @@
     flex-direction: column !important;
     page-break-before: always !important;
     break-before: page !important;
-    min-height: 256mm !important;
+    min-height: 0 !important;
     padding: 0 !important;
     margin: 0 !important;
     border: none !important;

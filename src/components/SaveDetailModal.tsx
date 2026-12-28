@@ -3,6 +3,7 @@ import { Bookmark, Flame, Layers, Thermometer, Volume2, X } from 'lucide-react';
 import type {
   AcousticSolution,
   AssemblySpec,
+  ExternalReportData,
   FireSolution,
   MatchResult,
 } from '../types/assembly';
@@ -28,6 +29,8 @@ interface SaveDetailModalProps {
   spec: AssemblySpec;
   topFire?: MatchResult<FireSolution>;
   topAcoustic?: MatchResult<AcousticSolution>;
+  externalReport?: ExternalReportData | null;
+  printTitle?: string;
   onCancel: () => void;
   onConfirm: (payload: {
     name: string;
@@ -54,13 +57,18 @@ export function SaveDetailModal({
   spec,
   topFire,
   topAcoustic,
+  externalReport = null,
+  printTitle = '',
   onCancel,
   onConfirm,
 }: SaveDetailModalProps) {
+  const hasExternalReport = Boolean(
+    externalReport && (externalReport.therm.enabled || externalReport.ditec.enabled)
+  );
   const initialName =
-    spec.mode === 'libres'
-      ? buildDescriptiveNameFromFreeLayers(spec)
-      : spec.name || '';
+    externalReport?.title?.trim() ||
+    printTitle.trim() ||
+    (spec.mode === 'libres' ? buildDescriptiveNameFromFreeLayers(spec) : spec.name || '');
   const [name, setName] = useState(initialName);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -142,7 +150,7 @@ export function SaveDetailModal({
               id="save-detail-title"
               className="font-display text-lg font-bold uppercase tracking-wide text-slate-900"
             >
-              Guardar detalle constructivo
+              {hasExternalReport ? 'Guardar reporte completo' : 'Guardar detalle constructivo'}
             </h2>
           </div>
           <button
@@ -425,6 +433,45 @@ export function SaveDetailModal({
                     )}
                   </div>
                 )}
+
+                {hasExternalReport && externalReport && (
+                  <div className="mt-2 pt-2 border-t border-slate-200 space-y-1 text-[11px] bg-blue-50/45 rounded px-2.5 py-2 border border-blue-200/80">
+                    <div className="font-semibold text-blue-900">
+                      Incluye formato de reporte e información externa:
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700 font-mono text-[10.5px]">
+                      {externalReport.projectName && (
+                        <span>Proyecto: {externalReport.projectName}</span>
+                      )}
+                      {externalReport.therm.enabled && (
+                        <span className="text-blue-800">
+                          THERM
+                          {externalReport.therm.uValue
+                            ? ` U=${externalReport.therm.uValue.toFixed(3)}`
+                            : ''}
+                          {externalReport.therm.imageDataUrl ? ' + térmica' : ''}
+                          {externalReport.therm.uFactorImageDataUrl ? ' + U-factor' : ''}
+                        </span>
+                      )}
+                      {externalReport.ditec.enabled && (
+                        <span className="text-emerald-800">
+                          DITEC
+                          {externalReport.ditec.surfaceStatus !== 'auto'
+                            ? ` · Sup: ${externalReport.ditec.surfaceStatus}`
+                            : ''}
+                          {externalReport.ditec.interstitialStatus !== 'auto'
+                            ? ` · Int: ${externalReport.ditec.interstitialStatus}`
+                            : ''}
+                          {externalReport.ditec.snippetImageDataUrl ? ' + recorte' : ''}
+                          {externalReport.ditec.includeAttachment &&
+                          externalReport.ditec.previewImageDataUrl
+                            ? ' + anexo'
+                            : ''}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -445,7 +492,7 @@ export function SaveDetailModal({
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded hover:bg-blue-800 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
           >
             <Bookmark className="w-3.5 h-3.5" />
-            Guardar detalle
+            {hasExternalReport ? 'Guardar reporte' : 'Guardar detalle'}
           </button>
         </div>
       </form>
