@@ -13,6 +13,10 @@ import {
   computeTotalThicknessMm,
   isCavityHatch,
 } from '../data/catalogOptions';
+import {
+  ExteriorSunCloud,
+  InteriorCoffeePerson,
+} from './EnvironmentIllustrations';
 
 function getBoardHatchStyle(hatchKey: string): { fill: string; stroke: string } {
   switch (hatchKey) {
@@ -370,8 +374,8 @@ export function computeHorizontalElevationMetrics(
   const leftMargin = 225;
   const rightMargin = 195;
   const vbWidth = leftMargin + elemW + rightMargin;
-  const topPad = 76;
-  const bottomPad = 68;
+  const topPad = 112;
+  const bottomPad = 140;
   const elemX = leftMargin;
   const topY = topPad;
 
@@ -955,36 +959,35 @@ export function HorizontalElevationContent({
     }
   }
 
-  const placedCallouts = layoutCallouts(callouts, 42, vbHeight - 36, 23);
+  const placedCallouts = layoutCallouts(
+    callouts,
+    Math.max(46, topY - 16),
+    Math.min(vbHeight - 40, bottomY + 18),
+    23
+  );
 
   return (
     <g>
       {/* Vertical center axis */}
       <line
         x1={elemX + elemW / 2}
-        y1={20}
+        y1={16}
         x2={elemX + elemW / 2}
-        y2={vbHeight - 16}
+        y2={vbHeight - 14}
         stroke="#94a3b8"
         strokeWidth={0.6}
         strokeDasharray="6 4"
-        strokeOpacity={0.55}
+        strokeOpacity={0.45}
       />
+
+      {/* TOP exterior sun & cloud illustration */}
+      <ExteriorSunCloud transform={`translate(${elemX + elemW / 2}, ${topY - 58})`} />
 
       {/* TOP environment indicator (EXTERIOR for techumbre / SUPERIOR for others) */}
       <g>
-        {isTechumbre && (
-          <g transform={`translate(${elemX + 10}, ${topY - 36})`}>
-            <circle cx={8} cy={8} r={4.5} fill="#fef3c7" stroke="#d97706" strokeWidth={1.1} />
-            <line x1={8} y1={1} x2={8} y2={2.4} stroke="#d97706" strokeWidth={1} />
-            <line x1={8} y1={13.6} x2={8} y2={15} stroke="#d97706" strokeWidth={1} />
-            <line x1={1} y1={8} x2={2.4} y2={8} stroke="#d97706" strokeWidth={1} />
-            <line x1={13.6} y1={8} x2={15} y2={8} stroke="#d97706" strokeWidth={1} />
-          </g>
-        )}
         <text
           x={elemX + elemW / 2}
-          y={topY - 26}
+          y={topY - 23}
           textAnchor="middle"
           fontSize={10.5}
           fontWeight={700}
@@ -996,7 +999,7 @@ export function HorizontalElevationContent({
         </text>
         <text
           x={elemX + elemW / 2}
-          y={topY - 14}
+          y={topY - 11}
           textAnchor="middle"
           fontSize={8}
           fontFamily="Public Sans, sans-serif"
@@ -1010,7 +1013,7 @@ export function HorizontalElevationContent({
       <g>
         <text
           x={elemX + elemW / 2}
-          y={bottomY + 23}
+          y={bottomY + 20}
           textAnchor="middle"
           fontSize={10.5}
           fontWeight={700}
@@ -1022,7 +1025,7 @@ export function HorizontalElevationContent({
         </text>
         <text
           x={elemX + elemW / 2}
-          y={bottomY + 35}
+          y={bottomY + 32}
           textAnchor="middle"
           fontSize={8}
           fontFamily="Public Sans, sans-serif"
@@ -1031,6 +1034,12 @@ export function HorizontalElevationContent({
           {botEnvSub}
         </text>
       </g>
+
+      {/* BOTTOM interior person drinking coffee, looking upward */}
+      <InteriorCoffeePerson
+        transform={`translate(${elemX + elemW / 2}, ${bottomY + 42})`}
+        lookUp
+      />
 
       {/* Subtle architectural elevation guide band above techumbre / floor line */}
       {isTechumbre && (
