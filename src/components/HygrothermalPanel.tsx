@@ -13,6 +13,7 @@ import type {
   AssemblySpec,
   DitecCondensationStatus,
   ExternalReportData,
+  FreeLayerHatch,
   HygrothermalClimate,
 } from '../types/assembly';
 import { formatSdM, formatVaporMu } from '../data/ditecMaterials';
@@ -23,6 +24,7 @@ import {
   findCityOrMacro,
   resolveClimate,
   type GlaserInterface,
+  type HygrothermalLayerRow,
 } from '../data/hygrothermal';
 import {
   OGUC_THERMAL_ZONES_2025,
@@ -46,11 +48,54 @@ const RES_1802_PDF = `${import.meta.env.BASE_URL}assets/aistudio/Condiciones-de-
 const DS15_OGUC_PDF = `${import.meta.env.BASE_URL}assets/aistudio/Modificacion-art-4110-OGUC_Reglamentacion-Termica_7381a9a5.pdf`;
 const PPDA_AYSEN_PDF = `${import.meta.env.BASE_URL}assets/aistudio/Folio_1263-1274_331d6b05.pdf`;
 
+function glaserLayerTint(hatch?: FreeLayerHatch, idx = 0): { fill: string; opacity: number } {
+  switch (hatch) {
+    case 'batting':
+      return { fill: '#f59e0b', opacity: 0.08 };
+    case 'eps':
+      return { fill: '#0284c7', opacity: 0.08 };
+    case 'wood':
+    case 'wood_stud':
+      return { fill: '#d97706', opacity: 0.075 };
+    case 'gypsum':
+      return { fill: '#64748b', opacity: 0.065 };
+    case 'gypsum_rf':
+      return { fill: '#ea580c', opacity: 0.07 };
+    case 'gypsum_rh':
+      return { fill: '#0d9488', opacity: 0.075 };
+    case 'cement':
+    case 'concrete':
+    case 'silicate':
+      return { fill: '#475569', opacity: 0.09 };
+    case 'brick':
+      return { fill: '#b45309', opacity: 0.09 };
+    case 'air':
+      return { fill: '#38bdf8', opacity: 0.045 };
+    case 'metal':
+    case 'steel_stud':
+      return { fill: '#334155', opacity: 0.095 };
+    case 'ceramic':
+      return { fill: '#94a3b8', opacity: 0.075 };
+    case 'adhesive':
+      return { fill: '#a8a29e', opacity: 0.085 };
+    default:
+      return idx % 2 === 0
+        ? { fill: '#94a3b8', opacity: 0.055 }
+        : { fill: '#cbd5e1', opacity: 0.03 };
+  }
+}
+
+function cleanGlaserLayerName(rawLabel: string): string {
+  return rawLabel.replace(/^C\d+\s*[·↳]\s*/, '').trim() || rawLabel;
+}
+
 function GlaserChart({
   interfaces,
+  layers,
   hasCondensation,
 }: {
   interfaces: GlaserInterface[];
+  layers: HygrothermalLayerRow[];
   hasCondensation: boolean;
 }) {
   if (interfaces.length < 2) {
@@ -81,9 +126,55 @@ function GlaserChart({
   );
 
   const totalIdx = Math.max(interfaces.length - 1, 1);
-  const xFor = (i: number) => padL + (i / totalIdx) * innerW;
+  const tStart = interfaces[0].tempC;
+  const tEnd = interfaces[totalIdx].tempC;
+  const tSpan = tEnd - tStart;
+  const hasTempSpan = Math.abs(tSpan) > 0.01;
+  const xFor = (i: number) => {
+    const frac = hasTempSpan
+      ? Math.max(0, Math.min(1, (interfaces[i].tempC - tStart) / tSpan))
+      : i / totalIdx;
+    return padL + frac * innerW;
+  };
   const yFor = (pa: number) =>
     padT + innerH - (Math.max(0, Math.min(yMax, pa)) / yMax) * innerH;
+
+  // De-overlap X-axis labels when conductive/thin layers sit close in temperature
+  const showInterfaceLabel = new Array<boolean>(interfaces.length).fill(false);
+  const showTempLabel = new Array<boolean>(interfaces.length).fill(false);
+  const placedLabelXs: number[] = [];
+  const placedTempXs: number[] = [];
+
+  const priorityIndices = [
+    0,
+    totalIdx,
+    ...interfaces
+      .map((pt, i) => (pt.condensation && i !== 0 && i !== totalIdx ? i : -1))
+      .filter((i) => i >= 0),
+  ];
+  for (const idx of priorityIndices) {
+    const x = xFor(idx);
+    if (!showInterfaceLabel[idx]) {
+      if (idx === 0 || idx === totalIdx || placedLabelXs.every((px) => Math.abs(px - x) >= 18)) {
+        showInterfaceLabel[idx] = true;
+        placedLabelXs.push(x);
+      }
+    }
+    if (!showTempLabel[idx]) {
+      if (idx === 0 || idx === totalIdx || placedTempXs.every((px) => Math.abs(px - x) >= 32)) {
+        showTempLabel[idx] = true;
+        placedTempXs.push(x);
+      }
+    }
+  }
+  for (let i = 1; i < totalIdx; i++) {
+    if (showInterfaceLabel[i]) continue;
+    const x = xFor(i);
+    if (placedLabelXs.every((px) => Math.abs(px - x) >= 22)) {
+      showInterfaceLabel[i] = true;
+      placedLabelXs.push(x);
+    }
+  }
 
   const psatPath = interfaces
     .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${xFor(i).toFixed(1)} ${yFor(pt.psatPa).toFixed(1)}`)
@@ -98,7 +189,8 @@ function GlaserChart({
     <div className="bg-slate-50 border border-slate-200 rounded p-2.5 overflow-x-auto print:p-1.5 print:border-slate-300 print:overflow-visible print-avoid-break">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2 px-1 print:mb-1">
         <span className="text-[11px] font-semibold text-slate-700 print:text-[9.5px]">
-          Perfil de presión de vapor — Método de Glaser (NCh 1973)
+          Perfil de presión de vapor — Método de Glaser (NCh 1973){' '}
+          <span className="font-normal text-slate-500">· eje X: temperatura (°C)</span>
         </span>
         <div className="flex items-center gap-3 text-[11px] text-slate-600 print:text-[9px]">
           <span className="inline-flex items-center gap-1.5">
@@ -117,6 +209,104 @@ function GlaserChart({
       </div>
 
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto min-w-[420px] block print:min-w-0 print:max-h-[135px]">
+        <defs>
+          {layers.map((layer, i) => {
+            const x1 = xFor(i);
+            const x2 = xFor(i + 1);
+            return (
+              <clipPath key={`glaser-clip-${i}`} id={`glaser-band-clip-${i}`}>
+                <rect x={x1 + 1} y={padT} width={Math.max(0, x2 - x1 - 2)} height={innerH} />
+              </clipPath>
+            );
+          })}
+        </defs>
+
+        {/* Faint wall layer bands behind the curves for material reference */}
+        {layers.map((layer, i) => {
+          const x1 = xFor(i);
+          const x2 = xFor(i + 1);
+          const bandW = Math.max(0, x2 - x1);
+          const midX = x1 + bandW / 2;
+          const tint = glaserLayerTint(layer.hatch, i);
+          const shortName = cleanGlaserLayerName(layer.label);
+          const maxHorizChars = Math.max(4, Math.floor((bandW - 6) / 3.9));
+          const horizLabel =
+            shortName.length > maxHorizChars
+              ? `${shortName.slice(0, maxHorizChars - 1)}…`
+              : shortName;
+          const maxVertChars = Math.max(6, Math.floor((innerH - 18) / 4.0));
+          const vertLabel =
+            shortName.length > maxVertChars
+              ? `${shortName.slice(0, maxVertChars - 1)}…`
+              : shortName;
+
+          return (
+            <g key={`band-${layer.id}-${i}`}>
+              <title>
+                {layer.label} ({layer.thicknessMm} mm · R {layer.rValue.toFixed(3)} m²K/W · Sd{' '}
+                {formatSdM(layer.sdM)} m)
+              </title>
+              <rect
+                x={x1}
+                y={padT}
+                width={bandW}
+                height={innerH}
+                fill={tint.fill}
+                fillOpacity={tint.opacity}
+              />
+              {layer.hatch === 'eps' && (
+                <line
+                  x1={x1}
+                  y1={padT + innerH}
+                  x2={x2}
+                  y2={padT}
+                  stroke="#0284c7"
+                  strokeOpacity={0.07}
+                  strokeWidth={0.7}
+                />
+              )}
+              {layer.hatch === 'batting' && (
+                <path
+                  d={`M ${x1 + bandW * 0.25} ${padT + 4} Q ${x1 + bandW * 0.75} ${padT + innerH * 0.25} ${x1 + bandW * 0.25} ${padT + innerH * 0.5} T ${x1 + bandW * 0.25} ${padT + innerH - 4}`}
+                  fill="none"
+                  stroke="#b45309"
+                  strokeOpacity={0.08}
+                  strokeWidth={0.8}
+                />
+              )}
+              {bandW >= 42 ? (
+                <text
+                  x={midX}
+                  y={padT + 10}
+                  textAnchor="middle"
+                  fontSize={6.8}
+                  fontFamily="Public Sans, sans-serif"
+                  fill="#475569"
+                  fillOpacity={0.58}
+                  clipPath={`url(#glaser-band-clip-${i})`}
+                >
+                  {horizLabel}
+                </text>
+              ) : bandW >= 12 ? (
+                <text
+                  x={midX}
+                  y={padT + innerH / 2}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize={6.5}
+                  fontFamily="Public Sans, sans-serif"
+                  fill="#475569"
+                  fillOpacity={0.5}
+                  transform={`rotate(-90 ${midX.toFixed(1)} ${(padT + innerH / 2).toFixed(1)})`}
+                  clipPath={`url(#glaser-band-clip-${i})`}
+                >
+                  {vertLabel}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+
         {yTicks.map((tick) => {
           const y = yFor(tick);
           return (
@@ -152,14 +342,14 @@ function GlaserChart({
               y1={padT}
               x2={x}
               y2={padT + innerH}
-              stroke={pt.condensation ? '#fecaca' : '#e2e8f0'}
+              stroke={pt.condensation ? '#fecaca' : '#cbd5e1'}
               strokeWidth={pt.condensation ? 1.2 : 0.7}
               strokeDasharray={i === 0 || i === totalIdx ? undefined : '2 2'}
             />
           );
         })}
 
-        <path d={psatArea} fill="#1d4ed8" fillOpacity={0.07} />
+        <path d={psatArea} fill="#1d4ed8" fillOpacity={0.055} />
         <path d={psatPath} fill="none" stroke="#1d4ed8" strokeWidth={2} />
         <path
           d={pvPath}
@@ -174,12 +364,6 @@ function GlaserChart({
           const yPsat = yFor(pt.psatPa);
           const yPv = yFor(pt.pvPa);
           const label = i === 0 ? 'Int.' : i === totalIdx ? 'Ext.' : `C${i}`;
-          const showLabel =
-            interfaces.length <= 12 ||
-            i === 0 ||
-            i === totalIdx ||
-            pt.condensation ||
-            i % 2 === 0;
           return (
             <g key={`pt-${pt.index}`}>
               <circle
@@ -198,7 +382,7 @@ function GlaserChart({
                 stroke={pt.condensation ? '#991b1b' : '#d97706'}
                 strokeWidth={1.5}
               />
-              {showLabel && (
+              {showInterfaceLabel[i] && (
                 <text
                   x={x}
                   y={height - 14}
@@ -211,7 +395,7 @@ function GlaserChart({
                   {label}
                 </text>
               )}
-              {(i === 0 || i === totalIdx || pt.condensation) && (
+              {showTempLabel[i] && (
                 <text
                   x={x}
                   y={height - 3}
@@ -782,6 +966,7 @@ export function HygrothermalPanel({
         {/* Glaser SVG chart */}
         <GlaserChart
           interfaces={result.interfaces}
+          layers={result.layers}
           hasCondensation={result.hasInterstitialCondensation}
         />
 

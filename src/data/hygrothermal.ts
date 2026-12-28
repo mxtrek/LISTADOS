@@ -1,4 +1,4 @@
-import type { AssemblySpec, FreeModeOptions, HygrothermalClimate } from '../types/assembly';
+import type { AssemblySpec, FreeLayerHatch, FreeModeOptions, HygrothermalClimate } from '../types/assembly';
 import { getAirCavityResistance, getLayerSdM } from './ditecMaterials';
 import {
   LEGACY_CITY_ID_MAP,
@@ -205,6 +205,7 @@ export interface HygrothermalLayerRow {
   vaporMu: number | 'inf' | null;
   sdM: number | 'inf' | null;
   nested?: boolean;
+  hatch?: FreeLayerHatch;
   tempOutC: number;
   psatOutPa: number;
   pvOutPa: number;
@@ -250,6 +251,7 @@ interface FlatCalcLayer {
   vaporMu: number | 'inf' | null;
   sdM: number | 'inf' | null;
   nested?: boolean;
+  hatch?: FreeLayerHatch;
 }
 
 export function computeHygrothermalAnalysis(
@@ -312,6 +314,7 @@ export function computeHygrothermalAnalysis(
             vaporMu: child.vaporMu ?? null,
             sdM: getLayerSdM(child),
             nested: true,
+            hatch: child.hatch,
           });
         }
 
@@ -327,6 +330,7 @@ export function computeHygrothermalAnalysis(
             vaporMu: null,
             sdM: 0.01,
             nested: true,
+            hatch: 'air',
           });
         }
       } else {
@@ -339,6 +343,7 @@ export function computeHygrothermalAnalysis(
           rValue: airR,
           vaporMu: null,
           sdM: layer.hatch === 'air' ? layer.vaporSdM ?? 0.01 : 0.01,
+          hatch: layer.hatch,
         });
       }
       return;
@@ -361,6 +366,7 @@ export function computeHygrothermalAnalysis(
       rValue: rVal,
       vaporMu: layer.vaporMu ?? null,
       sdM: getLayerSdM(layer),
+      hatch: layer.hatch,
     });
   });
 
@@ -467,6 +473,7 @@ export function computeHygrothermalAnalysis(
       vaporMu: layer.vaporMu,
       sdM: layer.sdM,
       nested: layer.nested,
+      hatch: layer.hatch,
       tempOutC: tOut,
       psatOutPa: psatOut,
       pvOutPa: pvOut,
