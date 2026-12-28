@@ -1,11 +1,12 @@
 import type { FireSolution } from '../types/assembly';
+import { ASIM_FIRE_SOLUTIONS } from './asimFireSolutions';
 
 /**
  * Curated, high-coverage catalog extracted directly from the attached official PDF:
  * MINVU — DITEC: Listado Oficial de Comportamiento al Fuego (LOCF) ED17-2025 (Enero 2025).
  * Every code, report number, rating, institution, test date, and pdfPage matches the source document.
  */
-export const FIRE_SOLUTIONS: FireSolution[] = [
+const CURATED_FIRE_SOLUTIONS: FireSolution[] = [
   // TRADICIONALES (p.17)
   {
     id: 'f-a13-100',
@@ -3291,4 +3292,9 @@ export const FIRE_SOLUTIONS: FireSolution[] = [
     insulationDensityKgM3: null,
     totalThicknessMm: 306,
   },
+];
+
+export const FIRE_SOLUTIONS: FireSolution[] = [
+  ...CURATED_FIRE_SOLUTIONS,
+  ...ASIM_FIRE_SOLUTIONS,
 ];

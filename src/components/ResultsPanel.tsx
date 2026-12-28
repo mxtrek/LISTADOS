@@ -196,6 +196,7 @@ export function ResultsPanel({
   const [matchFilter, setMatchFilter] = useState<MatchFilter>('todas');
   const [elementFilter, setElementFilter] = useState<ElementFilter>('todos');
   const [minFireRating, setMinFireRating] = useState<string>('todos');
+  const [fireSourceFilter, setFireSourceFilter] = useState<'todos' | 'asimilacion' | 'ensayo' | 'tradicional'>('todos');
   const [minRw, setMinRw] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -244,14 +245,17 @@ export function ResultsPanel({
       if (matchFilter === 'alta' && r.level !== 'alta') return false;
       if (matchFilter === 'modificable' && r.level !== 'modificable') return false;
       if (!matchesElementFilter(r.solution.category, elementFilter)) return false;
+      if (fireSourceFilter !== 'todos' && r.solution.source !== fireSourceFilter) return false;
       if (minFireRating !== 'todos' && r.solution.fireRating !== minFireRating) return false;
       if (q) {
-        const hay = `${r.solution.code} ${r.solution.title} ${r.solution.institution} ${r.solution.reportNumber} ${CATEGORY_SHORT_LABEL[r.solution.category]}`.toLowerCase();
+        const sourceKw =
+          r.solution.source === 'asimilacion' ? 'asimilacion asimilación asim' : r.solution.source;
+        const hay = `${r.solution.code} ${r.solution.title} ${sourceKw} ${r.solution.institution} ${r.solution.reportNumber} ${r.solution.description} ${CATEGORY_SHORT_LABEL[r.solution.category]}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     }).slice(0, 30);
-  }, [fireResults, matchFilter, elementFilter, minFireRating, searchQuery]);
+  }, [fireResults, matchFilter, elementFilter, fireSourceFilter, minFireRating, searchQuery]);
 
   const filteredAcoustic = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -444,7 +448,7 @@ export function ResultsPanel({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar código, marca o informe..."
+                placeholder="Buscar código (ej. ASIM), marca o informe..."
                 className="w-full pl-8 pr-2.5 py-1.5 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
               />
             </div>
@@ -486,19 +490,32 @@ export function ResultsPanel({
             </select>
 
             {effectiveTab === 'fuego' ? (
-              <select
-                aria-label="Filtrar por clasificación al fuego"
-                value={minFireRating}
-                onChange={(e) => setMinFireRating(e.target.value)}
-                className="text-xs font-mono text-slate-700 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:border-blue-600"
-              >
-                <option value="todos">F-15 a F-240</option>
-                {FIRE_RATINGS.map((r) => (
-                  <option key={r} value={r}>
-                    Solo {r}
-                  </option>
-                ))}
-              </select>
+              <>
+                <select
+                  aria-label="Filtrar por fuente LOCF"
+                  value={fireSourceFilter}
+                  onChange={(e) => setFireSourceFilter(e.target.value as typeof fireSourceFilter)}
+                  className="text-xs text-slate-700 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:border-blue-600"
+                >
+                  <option value="todos">Todas fuentes</option>
+                  <option value="asimilacion">Solo ASIM</option>
+                  <option value="ensayo">Solo Ensayos</option>
+                  <option value="tradicional">Solo A.1</option>
+                </select>
+                <select
+                  aria-label="Filtrar por clasificación al fuego"
+                  value={minFireRating}
+                  onChange={(e) => setMinFireRating(e.target.value)}
+                  className="text-xs font-mono text-slate-700 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:border-blue-600"
+                >
+                  <option value="todos">F-15 a F-240</option>
+                  {FIRE_RATINGS.map((r) => (
+                    <option key={r} value={r}>
+                      Solo {r}
+                    </option>
+                  ))}
+                </select>
+              </>
             ) : (
               <select
                 aria-label="Filtrar por Rw mínimo"
@@ -529,6 +546,7 @@ export function ResultsPanel({
                   onClick={() => {
                     setMatchFilter('todas');
                     setElementFilter('todos');
+                    setFireSourceFilter('todos');
                     setMinFireRating('todos');
                     setSearchQuery('');
                   }}
@@ -553,8 +571,14 @@ export function ResultsPanel({
                             {sol.fireRating}
                           </span>
                           <span className="text-slate-300">·</span>
-                          <span className="text-[11px] font-medium text-slate-500 capitalize">
-                            {sol.source}
+                          <span
+                            className={`text-[11px] font-medium ${
+                              sol.source === 'asimilacion'
+                                ? 'px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200'
+                                : 'text-slate-500 capitalize'
+                            }`}
+                          >
+                            {sol.source === 'asimilacion' ? 'Asimilación' : sol.source}
                           </span>
                           <span className="text-slate-300">·</span>
                           <span className={`text-[11px] font-medium ${isHorizontalCategory(sol.category) ? 'text-sky-700' : 'text-slate-500'}`}>

@@ -224,7 +224,7 @@ export async function extractFireSolutionCrop(sol: FireSolution): Promise<string
     yTop = (aboveAsim ? Math.max(aboveAsim.yPdf, startRow.yPdf) : startRow.yPdf) + startRow.hPdf + 12;
     yTop = Math.min(vp1.height - 92, yTop);
 
-    const nextCodePattern = /^(?:[A-Z]\.\d+\.\d+\.\d+\.\d+|ASIM\.\d+\.\d+\.\d+|A\.1\.\d+|D\.1\.\d+|F\.1\.\d+|G\.1\.\d+)\b/i;
+    const nextCodePattern = /^(?:[A-Z]\.\d+\.\d+\.\d+\.\d+|ASIM\.\d+\.\d+(?:\.\d+)?|A\.1\.\d+|D\.1\.\d+|F\.1\.\d+|G\.1\.\d+)\b/i;
     const nextRow = rows.find(
       (r) =>
         r.yPdf < startRow.yPdf - 14 &&

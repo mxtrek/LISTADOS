@@ -24,6 +24,7 @@ export function CatalogExplorer({
   const [sourceTab, setSourceTab] = useState<'fuego' | 'acustico'>('fuego');
   const [query, setQuery] = useState('');
   const [ratingFilter, setRatingFilter] = useState<string>('todos');
+  const [sourceFilter, setSourceFilter] = useState<'todos' | 'tradicional' | 'ensayo' | 'asimilacion'>('todos');
   const [coreFilter, setCoreFilter] = useState<string>('todos');
   const [categoryFilter, setCategoryFilter] = useState<string>('todos');
 
@@ -37,15 +38,17 @@ export function CatalogExplorer({
     const q = query.trim().toLowerCase();
     return fireSolutions.filter((s) => {
       if (!matchesCategory(s.category)) return false;
+      if (sourceFilter !== 'todos' && s.source !== sourceFilter) return false;
       if (ratingFilter !== 'todos' && s.fireRating !== ratingFilter) return false;
       if (coreFilter !== 'todos' && s.coreType !== coreFilter) return false;
       if (q) {
-        const hay = `${s.code} ${s.title} ${s.institution} ${s.reportNumber} ${s.description}`.toLowerCase();
+        const sourceKw = s.source === 'asimilacion' ? 'asimilacion asimilación asim' : s.source;
+        const hay = `${s.code} ${s.title} ${sourceKw} ${s.institution} ${s.reportNumber} ${s.description}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [fireSolutions, query, ratingFilter, coreFilter, categoryFilter]);
+  }, [fireSolutions, query, sourceFilter, ratingFilter, coreFilter, categoryFilter]);
 
   const acousticFiltered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -131,7 +134,7 @@ export function CatalogExplorer({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar código, placa o institución..."
+                placeholder="Buscar código (ej. ASIM), placa o institución..."
                 className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -165,19 +168,32 @@ export function CatalogExplorer({
             </select>
 
             {sourceTab === 'fuego' && (
-              <select
-                aria-label="Filtrar por clase F"
-                value={ratingFilter}
-                onChange={(e) => setRatingFilter(e.target.value)}
-                className="text-xs font-mono text-slate-700 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:border-blue-600"
-              >
-                <option value="todos">Todas F</option>
-                {fireRatings.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
+              <>
+                <select
+                  aria-label="Filtrar por tipo de respaldo"
+                  value={sourceFilter}
+                  onChange={(e) => setSourceFilter(e.target.value as typeof sourceFilter)}
+                  className="text-xs text-slate-700 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:border-blue-600"
+                >
+                  <option value="todos">Todas las fuentes</option>
+                  <option value="asimilacion">Asimilaciones (ASIM)</option>
+                  <option value="ensayo">Ensayos</option>
+                  <option value="tradicional">Tradicionales (A.1)</option>
+                </select>
+                <select
+                  aria-label="Filtrar por clase F"
+                  value={ratingFilter}
+                  onChange={(e) => setRatingFilter(e.target.value)}
+                  className="text-xs font-mono text-slate-700 bg-white border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:border-blue-600"
+                >
+                  <option value="todos">Todas F</option>
+                  {fireRatings.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </>
             )}
           </div>
         </div>
@@ -200,7 +216,12 @@ export function CatalogExplorer({
                 {fireFiltered.map((sol) => (
                   <tr key={sol.id} className="hover:bg-slate-50/70">
                     <td className="px-3.5 py-2.5 font-mono font-semibold text-slate-900 whitespace-nowrap">
-                      {sol.code}
+                      <span>{sol.code}</span>
+                      {sol.source === 'asimilacion' && (
+                        <span className="ml-1.5 px-1 py-0.5 text-[9.5px] font-sans font-semibold uppercase tracking-wide rounded bg-amber-50 text-amber-800 border border-amber-200">
+                          ASIM
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 font-mono font-semibold text-amber-700 whitespace-nowrap">
                       {sol.fireRating}

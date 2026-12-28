@@ -5,6 +5,7 @@ import {
   Flame,
   Layers,
   RotateCcw,
+  Search,
   SlidersHorizontal,
   Volume2,
 } from 'lucide-react';
@@ -13,12 +14,14 @@ import type {
   AssemblySpec,
   CoreType,
   FireSolution,
+  StudConfig,
   WallCategory,
 } from '../types/assembly';
 import {
   CORE_MAP,
   CORE_OPTIONS,
   PDF_PATHS,
+  STUD_CONFIG_OPTIONS,
   isHorizontalCategory,
 } from '../data/catalogOptions';
 import { evaluateMatch } from '../utils/matcher';
@@ -66,6 +69,14 @@ const CATEGORY_SHORT_LABEL: Record<WallCategory, string> = {
   losa: 'Losa',
   entrepiso: 'Entrepiso',
   techumbre: 'Techumbre',
+};
+
+const STUD_CONFIG_SHORT_LABEL: Record<StudConfig, string> = {
+  simple: 'Simple',
+  doble: 'Doble',
+  zigzag: 'Zigzag',
+  trebolillo: 'Trebolillo',
+  macizo: 'Macizo',
 };
 
 function matchesElementFilter(cat: WallCategory, filter: ElementFilter): boolean {
@@ -124,7 +135,10 @@ export function SolutionProposer({
   const [minFire, setMinFire] = useState<number>(0);
   const [minRw, setMinRw] = useState<number>(0);
   const [selectedCore, setSelectedCore] = useState<CoreType | 'all'>('all');
+  const [selectedStudConfig, setSelectedStudConfig] = useState<StudConfig | 'all'>('all');
   const [elementFilter, setElementFilter] = useState<ElementFilter>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [onlyAsim, setOnlyAsim] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'dual' | 'fire' | 'acoustic'>('fire');
 
   useEffect(() => {
@@ -132,26 +146,40 @@ export function SolutionProposer({
   }, [minFire, minRw, onRequirementsChange]);
 
   const filteredFire = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return fireSolutions
       .filter((sol) => {
         if (minFire > 0 && sol.fireMinutes < minFire) return false;
         if (selectedCore !== 'all' && sol.coreType !== selectedCore) return false;
+        if (selectedStudConfig !== 'all' && sol.studConfig !== selectedStudConfig) return false;
         if (!matchesElementFilter(sol.category, elementFilter)) return false;
+        if (onlyAsim && sol.source !== 'asimilacion') return false;
+        if (q) {
+          const sourceKw = sol.source === 'asimilacion' ? 'asimilacion asimilación asim' : sol.source;
+          const hay = `${sol.code} ${sol.title} ${sourceKw} ${STUD_CONFIG_SHORT_LABEL[sol.studConfig]} ${sol.institution} ${sol.reportNumber} ${sol.description}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
         return true;
       })
       .sort((a, b) => a.fireMinutes - b.fireMinutes || a.totalThicknessMm - b.totalThicknessMm);
-  }, [fireSolutions, minFire, selectedCore, elementFilter]);
+  }, [fireSolutions, minFire, selectedCore, selectedStudConfig, elementFilter, onlyAsim, searchQuery]);
 
   const filteredAcoustic = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return acousticSolutions
       .filter((sol) => {
         if (minRw > 0 && sol.rw < minRw) return false;
         if (selectedCore !== 'all' && sol.coreType !== selectedCore) return false;
+        if (selectedStudConfig !== 'all' && sol.studConfig !== selectedStudConfig) return false;
         if (!matchesElementFilter(sol.category, elementFilter)) return false;
+        if (q) {
+          const hay = `${sol.code} ${sol.title} ${STUD_CONFIG_SHORT_LABEL[sol.studConfig]} ${sol.institution} ${sol.description}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
         return true;
       })
       .sort((a, b) => a.rw - b.rw || a.totalThicknessMm - b.totalThicknessMm);
-  }, [acousticSolutions, minRw, selectedCore, elementFilter]);
+  }, [acousticSolutions, minRw, selectedCore, selectedStudConfig, elementFilter, searchQuery]);
 
   const dualPairs = useMemo<DualPair[]>(() => {
     if (minFire <= 0 || minRw <= 0) return [];
@@ -194,25 +222,79 @@ export function SolutionProposer({
   }, [minFire, minRw, activeTab]);
 
   const hasAnyFilter =
-    minFire > 0 || minRw > 0 || selectedCore !== 'all' || elementFilter !== 'all';
+    minFire > 0 ||
+    minRw > 0 ||
+    selectedCore !== 'all' ||
+    selectedStudConfig !== 'all' ||
+    elementFilter !== 'all' ||
+    onlyAsim ||
+    searchQuery.trim().length > 0;
 
   const coreCounts = useMemo(() => {
     const map = new Map<CoreType, number>();
     for (const c of CORE_OPTIONS) map.set(c.value, 0);
     for (const f of fireSolutions) {
       if (minFire > 0 && f.fireMinutes < minFire) continue;
+      if (selectedStudConfig !== 'all' && f.studConfig !== selectedStudConfig) continue;
       if (!matchesElementFilter(f.category, elementFilter)) continue;
+      if (onlyAsim && f.source !== 'asimilacion') continue;
       map.set(f.coreType, (map.get(f.coreType) ?? 0) + 1);
     }
     for (const a of acousticSolutions) {
       if (minRw > 0 && a.rw < minRw) continue;
+      if (selectedStudConfig !== 'all' && a.studConfig !== selectedStudConfig) continue;
       if (!matchesElementFilter(a.category, elementFilter)) continue;
       if (minFire === 0 || minRw > 0) {
         map.set(a.coreType, (map.get(a.coreType) ?? 0) + 1);
       }
     }
     return map;
-  }, [fireSolutions, acousticSolutions, minFire, minRw, elementFilter]);
+  }, [fireSolutions, acousticSolutions, minFire, minRw, selectedStudConfig, elementFilter, onlyAsim]);
+
+  const studConfigCounts = useMemo(() => {
+    const map = new Map<StudConfig, number>();
+    for (const sc of STUD_CONFIG_OPTIONS) map.set(sc.value, 0);
+    for (const f of fireSolutions) {
+      if (minFire > 0 && f.fireMinutes < minFire) continue;
+      if (selectedCore !== 'all' && f.coreType !== selectedCore) continue;
+      if (!matchesElementFilter(f.category, elementFilter)) continue;
+      if (onlyAsim && f.source !== 'asimilacion') continue;
+      map.set(f.studConfig, (map.get(f.studConfig) ?? 0) + 1);
+    }
+    for (const a of acousticSolutions) {
+      if (minRw > 0 && a.rw < minRw) continue;
+      if (selectedCore !== 'all' && a.coreType !== selectedCore) continue;
+      if (!matchesElementFilter(a.category, elementFilter)) continue;
+      if (minFire === 0 || minRw > 0) {
+        map.set(a.studConfig, (map.get(a.studConfig) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [fireSolutions, acousticSolutions, minFire, minRw, selectedCore, elementFilter, onlyAsim]);
+
+  const handleSetCore = (val: CoreType | 'all') => {
+    setSelectedCore(val);
+    if (
+      val !== 'all' &&
+      !CORE_MAP[val]?.supportsConfig &&
+      selectedStudConfig !== 'all' &&
+      selectedStudConfig !== 'macizo'
+    ) {
+      setSelectedStudConfig('all');
+    }
+  };
+
+  const handleSetStudConfig = (val: StudConfig | 'all') => {
+    setSelectedStudConfig(val);
+    if (
+      val !== 'all' &&
+      val !== 'macizo' &&
+      selectedCore !== 'all' &&
+      !CORE_MAP[selectedCore]?.supportsConfig
+    ) {
+      setSelectedCore('all');
+    }
+  };
 
   const handleSetMinFire = (val: number) => {
     setMinFire(val);
@@ -230,7 +312,10 @@ export function SolutionProposer({
     setMinFire(0);
     setMinRw(0);
     setSelectedCore('all');
+    setSelectedStudConfig('all');
     setElementFilter('all');
+    setSearchQuery('');
+    setOnlyAsim(false);
     setActiveTab('fire');
   };
 
@@ -348,7 +433,7 @@ export function SolutionProposer({
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
-              onClick={() => setSelectedCore('all')}
+              onClick={() => handleSetCore('all')}
               className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
                 selectedCore === 'all'
                   ? 'bg-slate-900 text-white border-slate-900'
@@ -364,7 +449,7 @@ export function SolutionProposer({
                 <button
                   key={c.value}
                   type="button"
-                  onClick={() => setSelectedCore(c.value)}
+                  onClick={() => handleSetCore(c.value)}
                   className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
                     active
                       ? 'bg-slate-900 text-white border-slate-900'
@@ -377,6 +462,46 @@ export function SolutionProposer({
                 </button>
               );
             })}
+          </div>
+
+          <div className="pt-1 space-y-1.5">
+            <div className="text-[11px] font-medium text-slate-600">
+              Configuración estructural
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleSetStudConfig('all')}
+                className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
+                  selectedStudConfig === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                Todas
+              </button>
+              {STUD_CONFIG_OPTIONS.map((sc) => {
+                const count = studConfigCounts.get(sc.value) ?? 0;
+                const active = selectedStudConfig === sc.value;
+                return (
+                  <button
+                    key={sc.value}
+                    type="button"
+                    onClick={() => handleSetStudConfig(sc.value)}
+                    title={sc.description}
+                    className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : count === 0
+                        ? 'bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {STUD_CONFIG_SHORT_LABEL[sc.value]}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="pt-1 flex items-center gap-2">
@@ -398,6 +523,29 @@ export function SolutionProposer({
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => setOnlyAsim((prev) => !prev)}
+              className={`px-2 py-1 text-[10.5px] font-semibold rounded border whitespace-nowrap cursor-pointer transition-colors ${
+                onlyAsim
+                  ? 'bg-amber-600 text-white border-amber-700'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-amber-50 hover:border-amber-300'
+              }`}
+              title="Mostrar solo soluciones de asimilación (código ASIM)"
+            >
+              Solo ASIM
+            </button>
+          </div>
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar código (ej. ASIM), marca o placa..."
+              className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] bg-slate-50 border border-slate-200 rounded text-slate-900 focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-600"
+            />
           </div>
         </div>
       </div>
@@ -575,6 +723,11 @@ export function SolutionProposer({
                         <span className="font-mono text-[10.5px] text-slate-600 font-medium">
                           {sol.code}
                         </span>
+                        {sol.source === 'asimilacion' && (
+                          <span className="text-[9.5px] font-semibold uppercase px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                            ASIM
+                          </span>
+                        )}
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
                           {CATEGORY_SHORT_LABEL[sol.category]}
                         </span>
@@ -588,6 +741,8 @@ export function SolutionProposer({
                     </div>
                     <div className="text-[10.5px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2">
                       <span>{CORE_MAP[sol.coreType]?.shortLabel}</span>
+                      <span>·</span>
+                      <span>{STUD_CONFIG_SHORT_LABEL[sol.studConfig]}</span>
                       <span>·</span>
                       <span>{isHoriz ? 'Corte en elevación' : 'Corte en planta'}</span>
                     </div>
@@ -672,6 +827,8 @@ export function SolutionProposer({
                       <span>{CATEGORY_SHORT_LABEL[sol.category]}</span>
                       <span>·</span>
                       <span>{CORE_MAP[sol.coreType]?.shortLabel}</span>
+                      <span>·</span>
+                      <span>{STUD_CONFIG_SHORT_LABEL[sol.studConfig]}</span>
                       <span>·</span>
                       <span>{isHoriz ? 'Corte en elevación' : 'Corte en planta'}</span>
                     </div>
