@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ExternalLink,
@@ -107,6 +107,7 @@ interface SolutionProposerProps {
   onPreviewFire: (sol: FireSolution) => void;
   onPreviewAcoustic: (sol: AcousticSolution) => void;
   onOpenInConfigurator: (sol: FireSolution | AcousticSolution, kind: 'fire' | 'acoustic') => void;
+  onRequirementsChange?: (reqs: { minFire: number; minRw: number }) => void;
   onBackToDesigner?: () => void;
 }
 
@@ -117,6 +118,7 @@ export function SolutionProposer({
   onPreviewFire,
   onPreviewAcoustic,
   onOpenInConfigurator,
+  onRequirementsChange,
   onBackToDesigner,
 }: SolutionProposerProps) {
   const [minFire, setMinFire] = useState<number>(0);
@@ -124,6 +126,10 @@ export function SolutionProposer({
   const [selectedCore, setSelectedCore] = useState<CoreType | 'all'>('all');
   const [elementFilter, setElementFilter] = useState<ElementFilter>('all');
   const [activeTab, setActiveTab] = useState<'dual' | 'fire' | 'acoustic'>('fire');
+
+  useEffect(() => {
+    onRequirementsChange?.({ minFire, minRw });
+  }, [minFire, minRw, onRequirementsChange]);
 
   const filteredFire = useMemo(() => {
     return fireSolutions

@@ -338,3 +338,187 @@ export function ExteriorSunCloud({ transform }: ExteriorSunCloudProps) {
     </g>
   );
 }
+
+interface NoisyDrumSetProps {
+  transform: string;
+}
+
+export function NoisyDrumSet({ transform }: NoisyDrumSetProps) {
+  return (
+    <g transform={transform} aria-hidden="true">
+      {/* Soft contact shadow & floor line aligned at y=84 */}
+      <ellipse cx={0} cy={84} rx={39} ry={2.5} fill="#e2e8f0" />
+      <line x1={-46} y1={84} x2={44} y2={84} stroke="#cbd5e1" strokeWidth={1} strokeLinecap="round" />
+
+      {/* Acoustic shockwave arcs & noise burst accents */}
+      <path
+        d="M -39 34 C -44 39 -44 47 -39 52"
+        fill="none"
+        stroke="#d97706"
+        strokeWidth={1.15}
+        strokeLinecap="round"
+        strokeOpacity={0.85}
+      />
+      <path
+        d="M -43 30 C -49 38 -49 48 -43 56"
+        fill="none"
+        stroke="#f59e0b"
+        strokeWidth={0.95}
+        strokeLinecap="round"
+        strokeOpacity={0.65}
+      />
+      <path
+        d="M 38 22 C 42 26 42 33 38 37"
+        fill="none"
+        stroke="#d97706"
+        strokeWidth={1.1}
+        strokeLinecap="round"
+        strokeOpacity={0.8}
+      />
+      <path
+        d="M -33 17 Q -26 12 -18 15"
+        fill="none"
+        stroke="#94a3b8"
+        strokeWidth={0.95}
+        strokeLinecap="round"
+        strokeDasharray="2 2.2"
+      />
+      <path
+        d="M 15 15 Q 24 12 31 17"
+        fill="none"
+        stroke="#94a3b8"
+        strokeWidth={0.95}
+        strokeLinecap="round"
+        strokeDasharray="2 2.2"
+      />
+
+      {/* Floating musical notes (beamed pair & eighth notes) */}
+      {/* Left eighth note */}
+      <g fill="#b45309" stroke="#b45309" strokeLinecap="round" strokeLinejoin="round">
+        <ellipse cx={-35} cy={22} rx={2.4} ry={1.7} transform="rotate(-18 -35 22)" stroke="none" />
+        <line x1={-33} y1={21.5} x2={-33} y2={11.5} strokeWidth={1.15} />
+        <path d="M -33 11.5 Q -29.5 13 -29 15.5" fill="none" strokeWidth={1.15} />
+      </g>
+      {/* Top center beamed eighth notes */}
+      <g fill="#1e293b" stroke="#1e293b" strokeLinecap="round" strokeLinejoin="round">
+        <ellipse cx={-8} cy={17.5} rx={2.3} ry={1.6} transform="rotate(-16 -8 17.5)" stroke="none" />
+        <ellipse cx={1} cy={15.5} rx={2.3} ry={1.6} transform="rotate(-16 1 15.5)" stroke="none" />
+        <line x1={-6} y1={17} x2={-6} y2={8} strokeWidth={1.1} />
+        <line x1={3} y1={15} x2={3} y2={6} strokeWidth={1.1} />
+        <polygon points="-6.3,7.5 3.3,5.5 3.3,7.8 -6.3,9.8" stroke="none" />
+      </g>
+      {/* Right eighth note */}
+      <g fill="#0369a1" stroke="#0369a1" strokeLinecap="round" strokeLinejoin="round">
+        <ellipse cx={30} cy={16.5} rx={2.2} ry={1.5} transform="rotate(-18 30 16.5)" stroke="none" />
+        <line x1={32} y1={16} x2={32} y2={7.5} strokeWidth={1.1} />
+        <path d="M 32 7.5 Q 35.5 9 36 11.2" fill="none" strokeWidth={1.1} />
+      </g>
+
+      {/* Left Crash Cymbal & tripod stand */}
+      <g>
+        <line x1={-25} y1={28} x2={-25} y2={76} stroke="#475569" strokeWidth={1.35} strokeLinecap="round" />
+        <line x1={-25} y1={72} x2={-32} y2={83.6} stroke="#475569" strokeWidth={1.2} strokeLinecap="round" />
+        <line x1={-25} y1={72} x2={-18} y2={83.6} stroke="#475569" strokeWidth={1.2} strokeLinecap="round" />
+        <line x1={-25} y1={73} x2={-25} y2={83.6} stroke="#64748b" strokeWidth={1} strokeLinecap="round" />
+        <g transform="rotate(-13 -25 27)">
+          <ellipse cx={-25} cy={27} rx={11.5} ry={2.6} fill="#fde68a" stroke="#b45309" strokeWidth={1.05} />
+          <path d="M -28 25.6 Q -25 23.8 -22 25.6" fill="#fef3c7" stroke="#b45309" strokeWidth={0.85} />
+        </g>
+        <circle cx={-25} cy={26.5} r={1} fill="#334155" />
+      </g>
+
+      {/* Right Ride Cymbal & tripod stand */}
+      <g>
+        <line x1={23} y1={31} x2={23} y2={76} stroke="#475569" strokeWidth={1.35} strokeLinecap="round" />
+        <line x1={23} y1={72} x2={16} y2={83.6} stroke="#475569" strokeWidth={1.2} strokeLinecap="round" />
+        <line x1={23} y1={72} x2={30} y2={83.6} stroke="#475569" strokeWidth={1.2} strokeLinecap="round" />
+        <g transform="rotate(12 23 30)">
+          <ellipse cx={23} cy={30} rx={12.5} ry={2.7} fill="#fde68a" stroke="#b45309" strokeWidth={1.05} />
+          <path d="M 20 28.6 Q 23 26.8 26 28.6" fill="#fef3c7" stroke="#b45309" strokeWidth={0.85} />
+        </g>
+        <circle cx={23} cy={29.5} r={1} fill="#334155" />
+      </g>
+
+      {/* Far-right Hi-Hat Cymbal pair & stand */}
+      <g>
+        <line x1={35} y1={43} x2={35} y2={83.6} stroke="#475569" strokeWidth={1.25} strokeLinecap="round" />
+        <line x1={35} y1={75} x2={30.5} y2={83.6} stroke="#475569" strokeWidth={1.05} strokeLinecap="round" />
+        <line x1={35} y1={75} x2={39.5} y2={83.6} stroke="#475569" strokeWidth={1.05} strokeLinecap="round" />
+        <ellipse cx={35} cy={46.5} rx={7.5} ry={1.6} fill="#fcd34d" stroke="#b45309" strokeWidth={0.95} />
+        <ellipse cx={35} cy={44.2} rx={7.5} ry={1.6} fill="#fde68a" stroke="#b45309" strokeWidth={0.95} />
+      </g>
+
+      {/* Bass drum mounting post & Rack Tom */}
+      <line x1={-2} y1={49} x2={-2} y2={38} stroke="#475569" strokeWidth={1.8} strokeLinecap="round" />
+      <path d="M -2 40 L -9 40" stroke="#475569" strokeWidth={1.4} strokeLinecap="round" />
+      <g transform="rotate(-8 -9 41)">
+        <rect x={-16.5} y={35.5} width={15} height={11} rx={2} fill="#ea580c" stroke="#7c2d12" strokeWidth={1} />
+        <ellipse cx={-9} cy={35.5} rx={7.5} ry={2.2} fill="#fffbeb" stroke="#475569" strokeWidth={0.95} />
+        <line x1={-14} y1={37.5} x2={-14} y2={45.5} stroke="#cbd5e1" strokeWidth={0.75} />
+        <line x1={-9} y1={37.8} x2={-9} y2={45.8} stroke="#cbd5e1" strokeWidth={0.75} />
+        <line x1={-4} y1={37.5} x2={-4} y2={45.5} stroke="#cbd5e1" strokeWidth={0.75} />
+      </g>
+      {/* Second smaller Rack Tom */}
+      <path d="M -2 40.5 L 5.5 41.5" stroke="#475569" strokeWidth={1.4} strokeLinecap="round" />
+      <g transform="rotate(8 7 42.5)">
+        <rect x={0.5} y={37.5} width={13} height={10} rx={1.8} fill="#ea580c" stroke="#7c2d12" strokeWidth={1} />
+        <ellipse cx={7} cy={37.5} rx={6.5} ry={2} fill="#fffbeb" stroke="#475569" strokeWidth={0.95} />
+        <line x1={3.5} y1={39.4} x2={3.5} y2={46.4} stroke="#cbd5e1" strokeWidth={0.7} />
+        <line x1={10.5} y1={39.4} x2={10.5} y2={46.4} stroke="#cbd5e1" strokeWidth={0.7} />
+      </g>
+
+      {/* Floor Tom (right of bass drum) */}
+      <g>
+        <line x1={15.5} y1={66} x2={13.5} y2={83.6} stroke="#475569" strokeWidth={1.3} strokeLinecap="round" />
+        <line x1={28.5} y1={66} x2={30.5} y2={83.6} stroke="#475569" strokeWidth={1.3} strokeLinecap="round" />
+        <rect x={14} y={53} width={16} height={16} rx={2} fill="#ea580c" stroke="#7c2d12" strokeWidth={1.05} />
+        <ellipse cx={22} cy={53} rx={8} ry={2.4} fill="#fffbeb" stroke="#475569" strokeWidth={1} />
+        <line x1={17.5} y1={55.3} x2={17.5} y2={67.8} stroke="#cbd5e1" strokeWidth={0.8} />
+        <line x1={22} y1={55.6} x2={22} y2={68.2} stroke="#cbd5e1" strokeWidth={0.8} />
+        <line x1={26.5} y1={55.3} x2={26.5} y2={67.8} stroke="#cbd5e1" strokeWidth={0.8} />
+      </g>
+
+      {/* Snare Drum & tripod stand (left-front) */}
+      <g>
+        <line x1={-21} y1={58} x2={-21} y2={76} stroke="#475569" strokeWidth={1.35} strokeLinecap="round" />
+        <line x1={-21} y1={72} x2={-27} y2={83.6} stroke="#475569" strokeWidth={1.2} strokeLinecap="round" />
+        <line x1={-21} y1={72} x2={-15} y2={83.6} stroke="#475569" strokeWidth={1.2} strokeLinecap="round" />
+        <rect x={-28.5} y={50} width={15} height={7.5} rx={1.4} fill="#e2e8f0" stroke="#334155" strokeWidth={1} />
+        <ellipse cx={-21} cy={50} rx={7.5} ry={2.1} fill="#fffbeb" stroke="#334155" strokeWidth={0.95} />
+        <line x1={-25} y1={52} x2={-25} y2={57} stroke="#64748b" strokeWidth={0.8} />
+        <line x1={-21} y1={52.2} x2={-21} y2={57} stroke="#64748b" strokeWidth={0.8} />
+        <line x1={-17} y1={52} x2={-17} y2={57} stroke="#64748b" strokeWidth={0.8} />
+      </g>
+
+      {/* Bass Drum (center front) */}
+      <g>
+        {/* Bass drum diagonal spurs */}
+        <line x1={-13} y1={73} x2={-17} y2={83.6} stroke="#334155" strokeWidth={1.5} strokeLinecap="round" />
+        <line x1={11} y1={73} x2={15} y2={83.6} stroke="#334155" strokeWidth={1.5} strokeLinecap="round" />
+        {/* Lacquered wooden hoop rim */}
+        <circle cx={-1} cy={65.5} r={16.8} fill="#c2410c" stroke="#7c2d12" strokeWidth={1.25} />
+        {/* Cream resonant head */}
+        <circle cx={-1} cy={65.5} r={14.3} fill="#fffbeb" stroke="#475569" strokeWidth={1} />
+        {/* Subtle acoustic inner ring */}
+        <circle cx={-1} cy={65.5} r={11.8} fill="none" stroke="#e2e8f0" strokeWidth={0.8} />
+        {/* Front mic/resonance port */}
+        <circle cx={4.2} cy={69} r={2.8} fill="#1e293b" stroke="#475569" strokeWidth={0.7} />
+        {/* Tension lugs */}
+        {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+          const rad = (deg * Math.PI) / 180;
+          const lx = -1 + Math.cos(rad) * 15.5;
+          const ly = 65.5 + Math.sin(rad) * 15.5;
+          return <circle key={deg} cx={lx.toFixed(1)} cy={ly.toFixed(1)} r={0.9} fill="#cbd5e1" />;
+        })}
+      </g>
+
+      {/* Dynamic drumsticks in motion above snare & rack tom */}
+      <g strokeLinecap="round">
+        <line x1={-31} y1={37} x2={-22} y2={48} stroke="#92400e" strokeWidth={1.35} />
+        <circle cx={-21.5} cy={48.5} r={1.1} fill="#92400e" />
+        <line x1={18} y1={39} x2={8.5} y2={49.5} stroke="#92400e" strokeWidth={1.35} />
+        <circle cx={8} cy={50} r={1.1} fill="#92400e" />
+      </g>
+    </g>
+  );
+}

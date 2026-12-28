@@ -202,6 +202,10 @@ export default function App() {
   const [externalClearedNotice, setExternalClearedNotice] = useState(false);
   const [showStartOverlay, setShowStartOverlay] = useState<boolean>(() => !initialSharedSpec);
   const [workspaceMode, setWorkspaceMode] = useState<'disenar' | 'proponer' | 'libres'>('disenar');
+  const [proposerReqs, setProposerReqs] = useState<{ minFire: number; minRw: number }>({
+    minFire: 0,
+    minRw: 0,
+  });
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [selectedPrintFire, setSelectedPrintFire] = useState<FireSolution | null>(null);
   const [selectedPrintAcoustic, setSelectedPrintAcoustic] = useState<AcousticSolution | null>(null);
@@ -486,6 +490,66 @@ export default function App() {
     () => acousticResults.filter((r) => r.level === 'exacta'),
     [acousticResults]
   );
+
+  const { isBetweenUnits, isDivisorioUnits } = useMemo(() => {
+    if (spec.category === 'perimetral' || spec.category === 'techumbre') {
+      return { isBetweenUnits: false, isDivisorioUnits: false };
+    }
+    const freeOpts = resolveFreeModeOptions(spec);
+    if (spec.mode === 'libres' && freeOpts.hygrothermalCalc) {
+      return { isBetweenUnits: false, isDivisorioUnits: false };
+    }
+
+    const isAcousticDivisorio = (sol: AcousticSolution | null | undefined): boolean => {
+      if (!sol) return false;
+      return (
+        sol.scope === 'divisorio' ||
+        sol.code.startsWith('D.EP.') ||
+        /\b(tabique|muro)?\s*divisorio\b/i.test(sol.title)
+      );
+    };
+
+    const activeAcousticProposal =
+      workspaceMode === 'proponer' && selectedProposalId?.startsWith('ac-')
+        ? ACOUSTIC_SOLUTIONS.find((s) => s.id === selectedProposalId.slice(3)) ?? null
+        : null;
+
+    const divisorioByCategory = spec.category === 'divisorio';
+    const divisorioByProposal = isAcousticDivisorio(activeAcousticProposal);
+    const divisorioByExactAcoustic =
+      spec.mode !== 'libres' &&
+      exactAcousticMatches.some((r) => isAcousticDivisorio(r.solution));
+
+    const isDiv =
+      divisorioByCategory || divisorioByProposal || divisorioByExactAcoustic;
+
+    let dualReq = false;
+    if (spec.mode === 'libres') {
+      dualReq = freeOpts.verifyFire && freeOpts.verifyAcoustic;
+    } else if (workspaceMode === 'proponer') {
+      dualReq = proposerReqs.minFire > 0 && proposerReqs.minRw > 0;
+    } else {
+      const supportsDualReqCategory =
+        spec.category !== 'interior' && spec.category !== 'cielo';
+      dualReq =
+        supportsDualReqCategory &&
+        exactFireMatches.length > 0 &&
+        exactAcousticMatches.length > 0 &&
+        exactAcousticMatches.some((r) => !r.solution.code.startsWith('I.'));
+    }
+
+    return {
+      isBetweenUnits: isDiv || dualReq,
+      isDivisorioUnits: isDiv,
+    };
+  }, [
+    spec,
+    workspaceMode,
+    proposerReqs,
+    selectedProposalId,
+    exactFireMatches,
+    exactAcousticMatches,
+  ]);
 
   const handleConfirmSave = (payload: {
     name: string;
@@ -878,6 +942,7 @@ export default function App() {
                       ? handleLoadFireSolution(sol as FireSolution)
                       : handleLoadAcousticSolution(sol as AcousticSolution)
                   }
+                  onRequirementsChange={setProposerReqs}
                   onBackToDesigner={handleStartDesigner}
                 />
               ) : (
@@ -1148,6 +1213,8 @@ export default function App() {
 
               <SectionDiagram
                 spec={spec}
+                isBetweenUnits={isBetweenUnits}
+                isDivisorioUnits={isDivisorioUnits}
                 onRequestPrint={handleOpenPrintModal}
                 onRequestExternalReport={() => setIsExternalModalOpen(true)}
                 hasExternalReport={hasActiveExternalReport}

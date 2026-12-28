@@ -16,6 +16,7 @@ import {
 import {
   ExteriorSunCloud,
   InteriorCoffeePerson,
+  NoisyDrumSet,
 } from './EnvironmentIllustrations';
 
 function getBoardHatchStyle(hatchKey: string): { fill: string; stroke: string } {
@@ -349,7 +350,8 @@ export interface HorizontalElevationMetrics {
 
 export function computeHorizontalElevationMetrics(
   spec: AssemblySpec,
-  spanScale = 1
+  spanScale = 1,
+  isBetweenUnits = false
 ): HorizontalElevationMetrics {
   const isFree = spec.mode === 'libres';
   const freeLayers = isFree ? spec.freeLayers ?? [] : [];
@@ -374,7 +376,8 @@ export function computeHorizontalElevationMetrics(
   const leftMargin = 225;
   const rightMargin = 195;
   const vbWidth = leftMargin + elemW + rightMargin;
-  const topPad = 112;
+  const showDrumOnTop = isBetweenUnits && spec.category !== 'techumbre';
+  const topPad = showDrumOnTop ? 132 : 112;
   const bottomPad = 140;
   const elemX = leftMargin;
   const topY = topPad;
@@ -407,12 +410,16 @@ export function computeHorizontalElevationMetrics(
 interface HorizontalElevationContentProps {
   spec: AssemblySpec;
   metrics: HorizontalElevationMetrics;
+  isBetweenUnits?: boolean;
+  isDivisorioUnits?: boolean;
   thermOverlaySlot?: ReactNode;
 }
 
 export function HorizontalElevationContent({
   spec,
   metrics,
+  isBetweenUnits = false,
+  isDivisorioUnits = false,
 }: HorizontalElevationContentProps) {
   const {
     vbWidth,
@@ -435,31 +442,44 @@ export function HorizontalElevationContent({
   const isTechumbre = spec.category === 'techumbre';
   const isCielo = spec.category === 'cielo';
   const isLosa = spec.category === 'losa';
+  const showDrumOnTop = isBetweenUnits && !isTechumbre;
   const elemEndX = elemX + elemW;
   const bottomY = topY + totalH;
   const totalMm = computeTotalThicknessMm(spec);
   const coreOpt = CORE_MAP[spec.coreType];
   const insOpt = INSULATION_MAP[spec.insulationType];
 
-  const topEnvLabel = isTechumbre
+  const topEnvLabel = showDrumOnTop
+    ? 'INTERIOR / EXPUESTA · CARA A'
+    : isTechumbre
     ? 'EXTERIOR'
     : isCielo
     ? 'ENTRETECHO / SUPERIOR'
     : isLosa
     ? 'PISO SUPERIOR / CARA A'
     : 'SUPERIOR · CARA A';
-  const topEnvSub = isTechumbre
+  const topEnvSub = showDrumOnTop
+    ? isDivisorioUnits
+      ? 'Entre unidades de vivienda (arriba)'
+      : 'Recinto habitable superior'
+    : isTechumbre
     ? 'Intemperie / cubierta (arriba)'
     : isCielo
     ? 'Lado superior / estructura'
     : 'Tránsito / losa superior';
 
-  const botEnvLabel = isTechumbre
+  const botEnvLabel = showDrumOnTop
+    ? 'INTERIOR / EXPUESTA · CARA B'
+    : isTechumbre
     ? 'INTERIOR'
     : isCielo
     ? 'INTERIOR / CIELO'
     : 'INFERIOR · CIELO';
-  const botEnvSub = isTechumbre
+  const botEnvSub = showDrumOnTop
+    ? isDivisorioUnits
+      ? 'Entre unidades de vivienda (abajo)'
+      : 'Recinto habitable (abajo)'
+    : isTechumbre
     ? 'Recinto interior (abajo)'
     : isCielo
     ? 'Recinto habitable (abajo)'
@@ -980,10 +1000,14 @@ export function HorizontalElevationContent({
         strokeOpacity={0.45}
       />
 
-      {/* TOP exterior sun & cloud illustration */}
-      <ExteriorSunCloud transform={`translate(${elemX + elemW / 2}, ${topY - 58})`} />
+      {/* TOP illustration: noisy drum kit when separating units, else exterior sun & cloud */}
+      {showDrumOnTop ? (
+        <NoisyDrumSet transform={`translate(${elemX + elemW / 2}, ${topY - 122})`} />
+      ) : (
+        <ExteriorSunCloud transform={`translate(${elemX + elemW / 2}, ${topY - 58})`} />
+      )}
 
-      {/* TOP environment indicator (EXTERIOR for techumbre / SUPERIOR for others) */}
+      {/* TOP environment indicator */}
       <g>
         <text
           x={elemX + elemW / 2}
@@ -993,7 +1017,7 @@ export function HorizontalElevationContent({
           fontWeight={700}
           fontFamily="Barlow Condensed, sans-serif"
           letterSpacing="0.08em"
-          fill={isTechumbre ? '#0369a1' : '#475569'}
+          fill={showDrumOnTop ? '#0f172a' : isTechumbre ? '#0369a1' : '#475569'}
         >
           ▲ {topEnvLabel}
         </text>
@@ -1019,7 +1043,7 @@ export function HorizontalElevationContent({
           fontWeight={700}
           fontFamily="Barlow Condensed, sans-serif"
           letterSpacing="0.08em"
-          fill={isTechumbre ? '#0f172a' : '#475569'}
+          fill={showDrumOnTop || isTechumbre ? '#0f172a' : '#475569'}
         >
           ▼ {botEnvLabel}
         </text>

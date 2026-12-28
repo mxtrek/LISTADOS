@@ -43,10 +43,13 @@ import {
 import {
   ExteriorSunCloud,
   InteriorCoffeePerson,
+  NoisyDrumSet,
 } from './EnvironmentIllustrations';
 
 interface SectionDiagramProps {
   spec: AssemblySpec;
+  isBetweenUnits?: boolean;
+  isDivisorioUnits?: boolean;
   onFreeLayersChange?: (next: FreeLayer[]) => void;
   onRequestPrint?: () => void;
   onRequestExternalReport?: () => void;
@@ -99,6 +102,8 @@ function coreVisualWidth(
 
 export function SectionDiagram({
   spec,
+  isBetweenUnits = false,
+  isDivisorioUnits = false,
   onFreeLayersChange,
   onRequestPrint,
   onRequestExternalReport,
@@ -134,10 +139,16 @@ export function SectionDiagram({
 
   const isFreeMode = spec.mode === 'libres';
   const isHorizontal = isHorizontalCategory(spec.category);
-  const horizMetrics = isHorizontal
-    ? computeHorizontalElevationMetrics(spec, verticalScale)
-    : null;
   const isHygrothermalActive = isFreeMode && resolveFreeModeOptions(spec).hygrothermalCalc;
+  const effectiveBetweenUnits =
+    isBetweenUnits &&
+    !isHygrothermalActive &&
+    spec.category !== 'perimetral' &&
+    spec.category !== 'techumbre';
+  const effectiveDivisorioUnits = effectiveBetweenUnits && isDivisorioUnits;
+  const horizMetrics = isHorizontal
+    ? computeHorizontalElevationMetrics(spec, verticalScale, effectiveBetweenUnits)
+    : null;
   const freeLayers: FreeLayer[] = isFreeMode ? spec.freeLayers ?? [] : [];
   const getEffectiveFreeHatch = (layer: FreeLayer): FreeLayerHatch =>
     layer.materialId === 'iso3-adhesivo-pu' ? 'adhesive' : layer.hatch;
@@ -2045,7 +2056,12 @@ export function SectionDiagram({
           </defs>
 
           {isHorizontal && horizMetrics ? (
-            <HorizontalElevationContent spec={spec} metrics={horizMetrics} />
+            <HorizontalElevationContent
+              spec={spec}
+              metrics={horizMetrics}
+              isBetweenUnits={effectiveBetweenUnits}
+              isDivisorioUnits={effectiveDivisorioUnits}
+            />
           ) : (
           <>
           {/* Subtle center axis */}
@@ -2083,6 +2099,18 @@ export function SectionDiagram({
           >
             {isHygrothermalActive ? 'Interior' : 'Interior / Expuesta'}
           </text>
+          {effectiveDivisorioUnits && (
+            <text
+              x={startX - 18}
+              y={wallTopY + 59}
+              textAnchor="end"
+              fontSize={7.5}
+              fontFamily="Public Sans, sans-serif"
+              fill="#64748b"
+            >
+              Entre unidades de vivienda
+            </text>
+          )}
 
           {/* Interior relaxed person drinking coffee (Cara A) */}
           <InteriorCoffeePerson
@@ -2109,13 +2137,35 @@ export function SectionDiagram({
             fontFamily="Public Sans, sans-serif"
             fill="#64748b"
           >
-            {isHygrothermalActive ? 'Exterior' : 'Exterior / No expuesta'}
+            {isHygrothermalActive
+              ? 'Exterior'
+              : effectiveBetweenUnits
+              ? 'Interior / Expuesta'
+              : 'Exterior / No expuesta'}
           </text>
+          {effectiveDivisorioUnits && (
+            <text
+              x={endX + 18}
+              y={wallTopY + 59}
+              textAnchor="start"
+              fontSize={7.5}
+              fontFamily="Public Sans, sans-serif"
+              fill="#64748b"
+            >
+              Entre unidades de vivienda
+            </text>
+          )}
 
-          {/* Exterior sun & cloud (Cara B) */}
-          <ExteriorSunCloud
-            transform={`translate(${endX + 66}, ${Math.max(wallTopY + 114, wallTopY + wallHeight / 2 + 26)})`}
-          />
+          {/* Cara B illustration: noisy drum kit when separating units or dual F+acoustic, else exterior sun & cloud */}
+          {effectiveBetweenUnits ? (
+            <NoisyDrumSet
+              transform={`translate(${endX + 74}, ${Math.max(wallTopY + 72, wallTopY + wallHeight / 2 - 16)})`}
+            />
+          ) : (
+            <ExteriorSunCloud
+              transform={`translate(${endX + 66}, ${Math.max(wallTopY + 114, wallTopY + wallHeight / 2 + 26)})`}
+            />
+          )}
 
           {/* Core & layers clipped cleanly to top & bottom zig-zag break lines */}
           {isFreeMode ? (
