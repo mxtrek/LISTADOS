@@ -94,6 +94,8 @@ export type FreeLayerHatch =
   | 'batting'
   | 'eps'
   | 'steel_stud'
+  | 'steel_r35'
+  | 'steel_r40'
   | 'wood_stud'
   | 'air'
   | 'metal'

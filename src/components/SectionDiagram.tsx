@@ -37,6 +37,11 @@ import {
 } from '../data/catalogOptions';
 import { resolveFreeModeOptions, resolveSurfaceResistances } from '../data/hygrothermal';
 import {
+  STEEL_HAT_PROFILES,
+  buildVerticalHatPath,
+  isSteelHatHatch,
+} from '../utils/steelHatProfiles';
+import {
   HorizontalElevationContent,
   computeHorizontalElevationMetrics,
   isHorizontalFreeStackReversed,
@@ -161,6 +166,8 @@ export function SectionDiagram({
     if (hatch === 'adhesive') return Math.max(2.5, Math.min(48, safeMm * 1.15));
     if (hatch === 'metal') return Math.max(6, Math.min(48, safeMm * 2.2));
     if (hatch === 'quadro_40x25') return Math.max(18, Math.min(44, safeMm * 1.15));
+    if (hatch === 'steel_r35') return Math.max(38, Math.min(180, safeMm * 1.15));
+    if (hatch === 'steel_r40') return Math.max(22, Math.min(180, safeMm * 1.25));
     return Math.max(12, Math.min(180, safeMm * 1.15));
   };
   const freeWidths = freeLayers.map((l) =>
@@ -2745,6 +2752,56 @@ export function SectionDiagram({
                         );
                       }
 
+                      if (isSteelHatHatch(layer.hatch)) {
+                        const profSpec = STEEL_HAT_PROFILES[layer.hatch];
+                        const depthPx = Math.max(10, w - 2);
+                        const profLen = profSpec.widthMm * (depthPx / profSpec.heightMm);
+                        const gap = 14;
+                        const count = Math.max(
+                          1,
+                          Math.floor((coreH - 16 + gap) / (profLen + gap))
+                        );
+                        const totalH = count * profLen + (count - 1) * gap;
+                        const startCy = coreY + (coreH - totalH) / 2 + profLen / 2;
+                        const profileCys = Array.from(
+                          { length: count },
+                          (_, i) => startCy + i * (profLen + gap)
+                        );
+                        return (
+                          <g key={layer.id}>
+                            <rect
+                              x={x}
+                              y={coreY}
+                              width={w}
+                              height={coreH}
+                              fill="#f8fafc"
+                              stroke="#475569"
+                              strokeWidth={1}
+                            />
+                            {renderCavityChildren(layer, x, w)}
+                            {profileCys.map((cy, i) => {
+                              const geom = buildVerticalHatPath(
+                                layer.hatch as 'steel_r35' | 'steel_r40',
+                                x + 1,
+                                cy,
+                                depthPx,
+                                true
+                              );
+                              return (
+                                <path
+                                  key={i}
+                                  d={geom.d}
+                                  fill="#64748b"
+                                  stroke="#1e293b"
+                                  strokeWidth={0.45}
+                                  strokeLinejoin="miter"
+                                />
+                              );
+                            })}
+                          </g>
+                        );
+                      }
+
                       if (layer.hatch === 'air') {
                         const hasKids = (layer.children ?? []).length > 0;
                         return (
@@ -2955,6 +3012,16 @@ export function SectionDiagram({
                   if (layer.hatch === 'steel_stud') {
                     mainAnchorX = kids.length > 0 ? lx + Math.max(w - 2.3, w * 0.5) : centerLayerX;
                     mainAnchorY = kids.length > 0 ? wallTopY + 30 : wallTopY + 19.3;
+                  } else if (isSteelHatHatch(layer.hatch)) {
+                    const profSpec = STEEL_HAT_PROFILES[layer.hatch];
+                    const depthPx = Math.max(10, w - 2);
+                    const profLen = profSpec.widthMm * (depthPx / profSpec.heightMm);
+                    const gap = 14;
+                    const count = Math.max(1, Math.floor((coreH - 16 + gap) / (profLen + gap)));
+                    const totalH = count * profLen + (count - 1) * gap;
+                    const startCy = coreY + (coreH - totalH) / 2 + profLen / 2;
+                    mainAnchorX = lx + Math.max(w - 1.5, w * 0.5);
+                    mainAnchorY = startCy;
                   } else if (layer.hatch === 'wood_stud') {
                     mainAnchorX = kids.length > 0 ? lx + Math.max(w - 3, w * 0.5) : centerLayerX;
                     mainAnchorY = wallTopY + 31;

@@ -1239,6 +1239,8 @@ export function suggestMaterialForLayerName(layerName: string): string {
   if (/(pir|pur|poliuretano)/.test(n)) return 'ditec-37-pir';
   if (/(xps)/.test(n)) return 'ditec-38-xps';
   if (/(camara|aire|air|cavidad)/.test(n)) return 'air-unventilated';
+  if (/(35\s*r|r\s*35|cielo.*35)/.test(n)) return 'struct-steel-r35';
+  if (/(40\s*r|r\s*40|cielo.*40)/.test(n)) return 'struct-steel-r40';
   if (/(metalcon|perfil|acero|montante|steel)/.test(n)) return 'struct-steel-stud';
   if (/(pie\s*derecho|tabiq|madera|pino|wood|viga)/.test(n)) return 'struct-wood-stud';
   if (/(barrera|polietileno|nylon|film|vapor|tyvek|membrana)/.test(n)) return 'iso5-polietileno-01';

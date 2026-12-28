@@ -77,6 +77,8 @@ function glaserLayerTint(hatch?: FreeLayerHatch, idx = 0): { fill: string; opaci
       return { fill: '#38bdf8', opacity: 0.045 };
     case 'metal':
     case 'steel_stud':
+    case 'steel_r35':
+    case 'steel_r40':
       return { fill: '#334155', opacity: 0.095 };
     case 'ceramic':
       return { fill: '#94a3b8', opacity: 0.075 };

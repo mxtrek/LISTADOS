@@ -414,6 +414,8 @@ export const FREE_LAYER_HATCH_OPTIONS: FreeLayerHatchOption[] = [
   { value: 'batting', label: 'Aislación lana (Batting)', defaultName: 'Lana mineral', defaultThicknessMm: 50, lambdaWmK: 0.042, stroke: '#b45309' },
   { value: 'eps', label: 'Aislación EPS / PIR / XPS', defaultName: 'EPS / Poliestireno', defaultThicknessMm: 50, lambdaWmK: 0.041, stroke: '#0284c7' },
   { value: 'steel_stud', label: 'Estructura acero C + cavidad', defaultName: 'Montante acero C', defaultThicknessMm: 90, lambdaWmK: 0.5, stroke: '#475569', typicalThicknessesMm: [38, 40, 60, 75, 90, 100, 150] },
+  { value: 'steel_r35', label: 'Perfil cielo 35R + cavidad', defaultName: 'Perfil cielo 35R', defaultThicknessMm: 35, lambdaWmK: 50, stroke: '#334155', typicalThicknessesMm: [35] },
+  { value: 'steel_r40', label: 'Perfil cielo 40R + cavidad', defaultName: 'Perfil cielo 40R', defaultThicknessMm: 18, lambdaWmK: 50, stroke: '#334155', typicalThicknessesMm: [18] },
   { value: 'wood_stud', label: 'Estructura madera + cavidad', defaultName: 'Pie derecho madera', defaultThicknessMm: 90, lambdaWmK: 0.13, stroke: '#92400e', typicalThicknessesMm: [45, 65, 70, 90, 94, 114, 140] },
   { value: 'air', label: 'Cámara de aire', defaultName: 'Cámara de aire', defaultThicknessMm: 20, lambdaWmK: null, stroke: '#94a3b8' },
   { value: 'metal', label: 'Metal / Acero / Plancha', defaultName: 'Plancha metálica', defaultThicknessMm: 2, lambdaWmK: 50, stroke: '#334155' },
@@ -427,8 +429,12 @@ export const FREE_LAYER_HATCH_MAP: Record<FreeLayerHatch, FreeLayerHatchOption> 
     FreeLayerHatchOption
   >;
 
+export function isSteelCavityHatch(hatch: FreeLayerHatch): boolean {
+  return hatch === 'steel_stud' || hatch === 'steel_r35' || hatch === 'steel_r40';
+}
+
 export function isCavityHatch(hatch: FreeLayerHatch): boolean {
-  return hatch === 'steel_stud' || hatch === 'wood_stud' || hatch === 'air';
+  return isSteelCavityHatch(hatch) || hatch === 'wood_stud' || hatch === 'air';
 }
 
 export function isInsulationHatch(hatch: FreeLayerHatch): boolean {

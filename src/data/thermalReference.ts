@@ -69,14 +69,17 @@ export function estimateThermalPerformance(spec: AssemblySpec): ThermalEstimate 
 
     layers.forEach((layer, idx) => {
       const code = `C${idx + 1}`;
-      const isCavity =
-        layer.hatch === 'steel_stud' || layer.hatch === 'wood_stud' || layer.hatch === 'air';
+      const isSteelCavity =
+        layer.hatch === 'steel_stud' ||
+        layer.hatch === 'steel_r35' ||
+        layer.hatch === 'steel_r40';
+      const isCavity = isSteelCavity || layer.hatch === 'wood_stud' || layer.hatch === 'air';
 
       if (isCavity) {
         const children = layer.children ?? [];
         if (children.length > 0) {
           const bridgeFactor =
-            layer.hatch === 'steel_stud' ? 0.72 : layer.hatch === 'wood_stud' ? 0.88 : 1;
+            isSteelCavity ? 0.72 : layer.hatch === 'wood_stud' ? 0.88 : 1;
           let usedMm = 0;
           let cavityR = 0;
 

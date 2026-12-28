@@ -393,7 +393,10 @@ export function generateHygroRecommendations(
         cavityCap: null,
       });
     } else if (
-      (layer.hatch === 'steel_stud' || layer.hatch === 'wood_stud') &&
+      (layer.hatch === 'steel_stud' ||
+        layer.hatch === 'steel_r35' ||
+        layer.hatch === 'steel_r40' ||
+        layer.hatch === 'wood_stud') &&
       layer.children
     ) {
       layer.children.forEach((child, cIdx) => {

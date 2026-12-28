@@ -300,7 +300,16 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
   };
 
   const handleUpdateFreeLayer = (id: string, patch: Partial<FreeLayer>) => {
-    const next = freeLayers.map((layer) => (layer.id === id ? { ...layer, ...patch } : layer));
+    const next = freeLayers.map((layer) => {
+      if (layer.id !== id) return layer;
+      const mat = resolveLayerMaterial(layer);
+      const lockedThickness = mat?.fixedThicknessMm;
+      const merged = { ...layer, ...patch };
+      if (lockedThickness !== undefined) {
+        merged.thicknessMm = lockedThickness;
+      }
+      return merged;
+    });
     updateFreeLayers(next);
   };
 
@@ -1126,20 +1135,33 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                         <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
                           Espesor (mm)
                         </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={1000}
-                          step="any"
-                          aria-label={`Espesor de capa ${idx + 1}`}
-                          value={layer.thicknessMm}
-                          onChange={(e) =>
-                            handleUpdateFreeLayer(layer.id, {
-                              thicknessMm: Math.max(0, Number(e.target.value) || 0),
-                            })
-                          }
-                          className="w-full font-mono text-[11px] font-medium text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-                        />
+                        {mat?.fixedThicknessMm !== undefined ? (
+                          <div
+                            title={`Espesor fijo de fábrica: ${mat.fixedThicknessMm} mm`}
+                            aria-label={`Espesor fijo de capa ${idx + 1}: ${mat.fixedThicknessMm} mm`}
+                            className="w-full font-mono text-[11px] font-medium text-slate-700 bg-slate-100 border border-slate-200 rounded px-1.5 py-1 flex items-center justify-between"
+                          >
+                            <span>{mat.fixedThicknessMm}</span>
+                            <span className="text-[9px] uppercase tracking-wide text-slate-400">
+                              fijo
+                            </span>
+                          </div>
+                        ) : (
+                          <input
+                            type="number"
+                            min={0}
+                            max={1000}
+                            step="any"
+                            aria-label={`Espesor de capa ${idx + 1}`}
+                            value={layer.thicknessMm}
+                            onChange={(e) =>
+                              handleUpdateFreeLayer(layer.id, {
+                                thicknessMm: Math.max(0, Number(e.target.value) || 0),
+                              })
+                            }
+                            className="w-full font-mono text-[11px] font-medium text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                          />
+                        )}
                       </div>
 
                       <div>
@@ -1284,8 +1306,10 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                       )}
                     </div>
 
-                    {/* Preset thickness quick-picks (concrete intentionally stays free) */}
-                    {mat?.typicalThicknessesMm && mat.typicalThicknessesMm.length > 0 && (
+                    {/* Preset thickness quick-picks (concrete intentionally stays free; fixed profiles omit selector) */}
+                    {mat?.fixedThicknessMm === undefined &&
+                      mat?.typicalThicknessesMm &&
+                      mat.typicalThicknessesMm.length > 0 && (
                       <div className="flex flex-wrap gap-1 pt-0.5">
                         {mat.typicalThicknessesMm.map((mm) => (
                           <button

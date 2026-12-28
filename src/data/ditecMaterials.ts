@@ -16,6 +16,8 @@ export interface DitecMaterialEntry {
   hatch: FreeLayerHatch;
   defaultThicknessMm: number;
   typicalThicknessesMm?: number[];
+  /** When set, thickness is locked to this value (non-editable fixed geometry) */
+  fixedThicknessMm?: number;
   /** Thermal conductivity λ [W/m·K] when defined by λ */
   lambdaWmK: number | null;
   /** Fixed thermal resistance R [m²·K/W] (e.g. films <3 mm where R=0) */
@@ -63,6 +65,30 @@ export const FREE_MATERIALS_LIBRARY: DitecMaterialEntry[] = [
     lambdaWmK: 50,
     vaporMu: 'inf',
     note: 'Perfil C galvanizado (λ acero ISO 10456 = 50 W/mK)',
+  },
+  {
+    id: 'struct-steel-r40',
+    label: 'Perfil cielo 40R + cavidad (e = 0,5 mm)',
+    defaultName: 'Perfil cielo 40R',
+    group: 'Estructuras con cavidad',
+    hatch: 'steel_r40',
+    defaultThicknessMm: 18,
+    fixedThicknessMm: 18,
+    lambdaWmK: 50,
+    vaporMu: 'inf',
+    note: 'Perfil cielo 40R galvanizado · H = 18 mm fijo · base 40 mm · alas 10 mm · ancho 68 mm · e = 0,5 mm (λ acero ISO 10456 = 50 W/mK)',
+  },
+  {
+    id: 'struct-steel-r35',
+    label: 'Perfil cielo 35R + cavidad (e = 0,85 mm)',
+    defaultName: 'Perfil cielo 35R',
+    group: 'Estructuras con cavidad',
+    hatch: 'steel_r35',
+    defaultThicknessMm: 35,
+    fixedThicknessMm: 35,
+    lambdaWmK: 50,
+    vaporMu: 'inf',
+    note: 'Perfil cielo 35R galvanizado · H = 35 mm fijo · base 38 mm · alas 15 mm · pestañas 8 mm · e = 0,85 mm (λ acero ISO 10456 = 50 W/mK)',
   },
   {
     id: 'struct-wood-stud',
@@ -1032,6 +1058,8 @@ export function getDefaultMaterialForHatch(hatch: FreeLayerHatch): DitecMaterial
     batting: 'ditec-26-lana-vidrio-11',
     eps: 'ditec-09-eps-20',
     steel_stud: 'struct-steel-stud',
+    steel_r35: 'struct-steel-r35',
+    steel_r40: 'struct-steel-r40',
     wood_stud: 'struct-wood-stud',
     air: 'air-unventilated',
     metal: 'iso3-acero',
@@ -1053,13 +1081,23 @@ export function applyMaterialToLayer(
   material: DitecMaterialEntry,
   keepThickness = false
 ): FreeLayer {
-  const isCav = material.hatch === 'steel_stud' || material.hatch === 'wood_stud' || material.hatch === 'air';
+  const isCav =
+    material.hatch === 'steel_stud' ||
+    material.hatch === 'steel_r35' ||
+    material.hatch === 'steel_r40' ||
+    material.hatch === 'wood_stud' ||
+    material.hatch === 'air';
   return {
     ...layer,
     materialId: material.id,
     name: material.defaultName,
     hatch: material.hatch,
-    thicknessMm: keepThickness ? layer.thicknessMm : material.defaultThicknessMm,
+    thicknessMm:
+      material.fixedThicknessMm !== undefined
+        ? material.fixedThicknessMm
+        : keepThickness
+        ? layer.thicknessMm
+        : material.defaultThicknessMm,
     lambdaWmK: material.lambdaWmK,
     thermalR: material.thermalR ?? null,
     vaporMu: material.vaporMu ?? null,

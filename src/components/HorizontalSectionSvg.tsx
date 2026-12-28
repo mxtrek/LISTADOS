@@ -19,6 +19,11 @@ import {
   NoisyDrumSet,
 } from './EnvironmentIllustrations';
 import { resolveSurfaceResistances } from '../data/hygrothermal';
+import {
+  STEEL_HAT_PROFILES,
+  buildHorizontalHatPath,
+  isSteelHatHatch,
+} from '../utils/steelHatProfiles';
 
 function getBoardHatchStyle(hatchKey: string): { fill: string; stroke: string } {
   switch (hatchKey) {
@@ -68,6 +73,8 @@ function getFreeHatchStyle(hatch: FreeLayerHatch): { fill: string; stroke: strin
     case 'eps':
       return { fill: 'url(#hatch-eps)', stroke: '#0284c7' };
     case 'steel_stud':
+    case 'steel_r35':
+    case 'steel_r40':
       return { fill: '#f8fafc', stroke: '#475569' };
     case 'wood_stud':
       return { fill: '#fefce8', stroke: '#92400e' };
@@ -106,6 +113,12 @@ function coreVisualHeight(
 function freeLayerVisualHeight(layer: FreeLayer): number {
   const t = Math.max(0, Number(layer.thicknessMm) || 0);
   if (t <= 0) return 0;
+  if (layer.hatch === 'steel_r35') {
+    return Math.max(40, Math.min(130, t * 1.15));
+  }
+  if (layer.hatch === 'steel_r40') {
+    return Math.max(24, Math.min(130, t * 1.28));
+  }
   if (isCavityHatch(layer.hatch)) {
     return Math.max(38, Math.min(130, t * 0.85));
   }
@@ -784,14 +797,48 @@ export function HorizontalElevationContent({
       const style = getFreeHatchStyle(layer.hatch);
       const children = layer.children ?? [];
 
-      if (layer.hatch === 'steel_stud' || layer.hatch === 'wood_stud') {
+      if (layer.hatch === 'steel_stud' || layer.hatch === 'wood_stud' || isSteelHatHatch(layer.hatch)) {
         const isWood = layer.hatch === 'wood_stud';
+        const isHat = isSteelHatHatch(layer.hatch);
         const usedMm = children.reduce((s, c) => s + Math.max(0, Number(c.thicknessMm) || 0), 0);
         const childH = (c: FreeLayer) =>
           layer.thicknessMm > 0
             ? Math.max(6, (c.thicknessMm / layer.thicknessMm) * h)
             : 0;
         let cy = y0;
+        const renderProfiles = () => {
+          if (isHat) {
+            const profKind = layer.hatch as 'steel_r35' | 'steel_r40';
+            const profSpec = STEEL_HAT_PROFILES[profKind];
+            const depthPx = Math.max(10, h - 1);
+            const profW = profSpec.widthMm * (depthPx / profSpec.heightMm);
+            const count = Math.max(1, Math.min(3, Math.floor((elemW - 18) / (profW + 14))));
+            const cxs = Array.from({ length: count }, (_, ji) =>
+              count === 1
+                ? elemX + elemW / 2
+                : elemX + elemW * (0.18 + (0.64 * ji) / (count - 1))
+            );
+            return cxs.map((cx, ji) => {
+              const geom = buildHorizontalHatPath(profKind, cx, y0 + 0.5, depthPx, false);
+              return (
+                <path
+                  key={`hflj-${layer.id}-${ji}`}
+                  d={geom.d}
+                  fill="#64748b"
+                  stroke="#1e293b"
+                  strokeWidth={0.45}
+                  strokeLinejoin="miter"
+                />
+              );
+            });
+          }
+          return [0.2, 0.5, 0.8].map((frac, ji) => {
+            const cx = elemX + elemW * frac;
+            return isWood
+              ? renderWoodJoist(cx, y0, h, 15, `hflj-${layer.id}-${ji}`)
+              : renderVerticalSteelC(cx, y0, h, 13, `hflj-${layer.id}-${ji}`);
+          });
+        };
         layerRects.push(
           <g key={`hfl-${layer.id}`}>
             <rect x={elemX} y={y0} width={elemW} height={h} fill={style.fill} stroke={style.stroke} strokeWidth={1} />
@@ -815,12 +862,7 @@ export function HorizontalElevationContent({
                 />
               );
             })}
-            {[0.2, 0.5, 0.8].map((frac, ji) => {
-              const cx = elemX + elemW * frac;
-              return isWood
-                ? renderWoodJoist(cx, y0, h, 15, `hflj-${layer.id}-${ji}`)
-                : renderVerticalSteelC(cx, y0, h, 13, `hflj-${layer.id}-${ji}`);
-            })}
+            {renderProfiles()}
             <rect x={elemX} y={y0} width={elemW} height={h} fill="none" stroke={style.stroke} strokeWidth={1.05} />
           </g>
         );
