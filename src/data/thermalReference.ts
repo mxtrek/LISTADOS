@@ -2,7 +2,8 @@ import type { AssemblySpec } from '../types/assembly';
 import { BOARD_MAP, CORE_MAP, INSULATION_MAP } from './catalogOptions';
 import { getAirCavityResistance, getLayerSdM } from './ditecMaterials';
 
-import { OGUC_THERMAL_ZONES_2025, RES_1802_INDOOR_DEFAULTS } from './res1802Cities';
+import { OGUC_THERMAL_ZONES_2025 } from './res1802Cities';
+import { resolveSurfaceResistances } from './hygrothermal';
 
 export interface ThermalZoneReq {
   zone: string;
@@ -46,8 +47,7 @@ export interface ThermalEstimate {
  * Provides an architectural orientation value alongside direct link to LOSCAT ED14-2026 PDF.
  */
 export function estimateThermalPerformance(spec: AssemblySpec): ThermalEstimate {
-  const rsi = RES_1802_INDOOR_DEFAULTS.rsiMuro;
-  const rse = RES_1802_INDOOR_DEFAULTS.rse;
+  const { heatFlow, rsi, rse, label: flowLabel } = resolveSurfaceResistances(spec);
   let rTotal = rsi + rse;
 
   if (spec.mode === 'libres') {
@@ -109,7 +109,7 @@ export function estimateThermalPerformance(spec: AssemblySpec): ThermalEstimate 
 
           const remMm = Math.max(0, layer.thicknessMm - usedMm);
           if (remMm >= 5) {
-            const airR = getAirCavityResistance(remMm);
+            const airR = getAirCavityResistance(remMm, heatFlow);
             cavityR += airR;
             addSd(0.01);
             freeLayerRows.push({
@@ -182,7 +182,7 @@ export function estimateThermalPerformance(spec: AssemblySpec): ThermalEstimate 
       freeLayerRows,
       compliantZones,
       nonCompliantZones,
-      note: 'Estimación NCh853 / ISO 10456 para capas libres (Rsi=0,13 + Rse=0,04 según Res. Ex. 1802). Incluye λ, R de cámaras de aire, aislantes en cavidad (con corrección por puente térmico en acero/madera) y espesor equivalente de vapor Sd.',
+      note: `Estimación NCh853 / ISO 10456 para capas libres (flujo ${flowLabel.toLowerCase()}: Rsi=${rsi.toFixed(2).replace('.', ',')} + Rse=${rse.toFixed(2).replace('.', ',')}). Incluye λ, R de cámaras de aire, aislantes en cavidad (con corrección por puente térmico en acero/madera) y espesor equivalente de vapor Sd.`,
     };
   }
 
@@ -238,7 +238,7 @@ export function estimateThermalPerformance(spec: AssemblySpec): ThermalEstimate 
     nonCompliantZones,
     note: isFramed && spec.coreType === 'acero'
       ? 'Estimación NCh853 con corrección simplificada por puente térmico en perfil C galvanizado. Verifica la ficha certificada en LOSCAT ED14-2026.'
-      : 'Estimación preliminar NCh853 (Rsi=0,13 + Rse=0,04 según Res. Ex. 1802). Verifica la ficha exacta en el PDF oficial LOSCAT ED14-2026.',
+      : `Estimación preliminar NCh853 (flujo ${flowLabel.toLowerCase()}: Rsi=${rsi.toFixed(2).replace('.', ',')} + Rse=${rse.toFixed(2).replace('.', ',')}). Verifica la ficha exacta en el PDF oficial LOSCAT ED14-2026.`,
   };
 }
 

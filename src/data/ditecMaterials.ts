@@ -971,13 +971,18 @@ export const FREE_MATERIAL_MAP: Record<string, DitecMaterialEntry> = Object.from
  * Unventilated vertical air cavity thermal resistance [m²·K/W] for horizontal heat flow
  * per NCh 853 / NCh 1973.
  */
-export function getAirCavityResistance(thicknessMm: number): number {
+export function getAirCavityResistance(
+  thicknessMm: number,
+  heatFlow: 'horizontal' | 'ascendente' | 'descendente' = 'horizontal'
+): number {
   const e = Math.max(0, Number(thicknessMm) || 0);
   if (e < 5) return 0;
   if (e < 7) return 0.11;
   if (e < 10) return 0.13;
   if (e < 15) return 0.15;
-  if (e < 20) return 0.17;
+  if (e < 20) return heatFlow === 'ascendente' ? 0.16 : 0.17;
+  if (heatFlow === 'ascendente') return 0.16;
+  if (heatFlow === 'descendente') return e < 25 ? 0.19 : 0.21;
   return 0.18;
 }
 

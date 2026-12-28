@@ -33,6 +33,8 @@ export const RES_1802_INDOOR_DEFAULTS = {
   tiC: 19,
   hriPct: 75,
   rsiMuro: 0.13,
+  rsiAscendente: 0.1,
+  rsiDescendente: 0.17,
   rse: 0.04,
   rsiMobiliario: 0.25,
   muInfinito: 1e6,

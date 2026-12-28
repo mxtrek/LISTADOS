@@ -6,6 +6,7 @@ import {
   BookmarkCheck,
   BookOpen,
   Database,
+  FolderOpen,
   Layers,
   Lightbulb,
   Mail,
@@ -133,6 +134,8 @@ function getAssemblyConfigSignature(spec: AssemblySpec): string {
         })),
       })),
       climate: spec.climate ?? null,
+      heatFlow: spec.freeModeOptions?.heatFlow ?? null,
+      adjacentBoundary: spec.freeModeOptions?.adjacentBoundary ?? null,
     });
   }
   return JSON.stringify({
@@ -640,6 +643,12 @@ export default function App() {
     scrollPanesToTop();
   };
 
+  const handleStartSaved = () => {
+    setShowStartOverlay(false);
+    setView('guardados');
+    scrollPanesToTop();
+  };
+
   const specFromFire = (sol: FireSolution): AssemblySpec => ({
     id: `fire-${sol.id}`,
     code: sol.code,
@@ -1025,7 +1034,7 @@ export default function App() {
               {/* Initial start overlay shown over a blurred detail preview */}
               {showStartOverlay && !isPrintPreview && (
                 <div className="no-print absolute inset-0 z-20 flex items-center justify-center p-4 lg:p-6 bg-white/45 backdrop-blur-[2px] rounded-md">
-                  <div className="w-full max-w-xl bg-white/95 border border-slate-200 shadow-xl rounded-xl p-6 sm:p-7 text-center space-y-5">
+                  <div className="w-full max-w-2xl bg-white/95 border border-slate-200 shadow-xl rounded-xl p-6 sm:p-7 text-center space-y-5">
                     <div className="space-y-1.5">
                       <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-blue-700">
                         Soluciones Constructivas
@@ -1033,12 +1042,12 @@ export default function App() {
                       <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-slate-900 leading-tight">
                         ¿Cómo quieres comenzar?
                       </h2>
-                      <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-                        Elige una modalidad para configurar tu detalle constructivo, evaluar listados oficiales o analizar capas libres.
+                      <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
+                        Elige una modalidad para configurar tu detalle constructivo, buscar en listados oficiales, analizar capas libres o retomar un detalle guardado.
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
                       <button
                         type="button"
                         onClick={handleStartDesigner}
@@ -1067,10 +1076,10 @@ export default function App() {
                         </div>
                         <div className="space-y-0.5">
                           <div className="text-sm font-bold text-slate-900 leading-snug">
-                            Proponer soluciones
+                            Buscar soluciones
                           </div>
                           <div className="text-[11px] text-slate-600 leading-snug">
-                            Elige F, resistencia acústica y núcleo para ver alternativas al instante.
+                            Elige F, resistencia acústica, núcleo y configuración estructural para ver alternativas al instante.
                           </div>
                         </div>
                       </button>
@@ -1089,6 +1098,26 @@ export default function App() {
                           </div>
                           <div className="text-[11px] text-slate-600 leading-snug">
                             Arma capas personalizadas con cálculo térmico e higrotérmico Glaser.
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleStartSaved}
+                        className="group flex flex-col gap-2.5 p-4 rounded-lg border border-slate-200 bg-white hover:border-amber-600 hover:bg-amber-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                      >
+                        <div className="w-9 h-9 rounded-lg bg-amber-600 text-white group-hover:bg-amber-700 flex items-center justify-center transition-colors">
+                          <FolderOpen className="w-4 h-4" />
+                        </div>
+                        <div className="space-y-0.5">
+                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                            Cargar un detalle guardado
+                          </div>
+                          <div className="text-[11px] text-slate-600 leading-snug">
+                            {savedItems.length > 0
+                              ? `Abre uno de tus ${savedItems.length} ${savedItems.length === 1 ? 'detalle guardado' : 'detalles guardados'} o importa un archivo JSON.`
+                              : 'Abre tus detalles guardados localmente o importa un archivo JSON.'}
                           </div>
                         </div>
                       </button>

@@ -132,11 +132,16 @@ export interface HygrothermalClimate {
   hrePct: number;
 }
 
+export type HeatFlowDirection = 'horizontal' | 'ascendente' | 'descendente';
+export type AdjacentBoundary = 'exterior' | 'interior';
+
 export interface FreeModeOptions {
   verifyFire: boolean;
   verifyAcoustic: boolean;
   verifyThermal: boolean;
   hygrothermalCalc: boolean;
+  heatFlow?: HeatFlowDirection;
+  adjacentBoundary?: AdjacentBoundary;
 }
 
 export interface AssemblySpec {

@@ -11,13 +11,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import type {
+  AdjacentBoundary,
   AssemblyMode,
   AssemblySpec,
   BoardLayer,
   BoardType,
   CoreType,
   FreeLayer,
-  FreeModeOptions,
+  HeatFlowDirection,
   InsulationType,
   StudConfig,
   WallCategory,
@@ -54,7 +55,12 @@ import {
   getLayerSdM,
   resolveLayerMaterial,
 } from '../data/ditecMaterials';
-import { resolveFreeModeOptions } from '../data/hygrothermal';
+import {
+  HEAT_FLOW_OPTIONS,
+  inferHeatFlowFromCategory,
+  resolveFreeModeOptions,
+  resolveSurfaceResistances,
+} from '../data/hygrothermal';
 
 interface AssemblyFormProps {
   spec: AssemblySpec;
@@ -71,6 +77,8 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
 
   const mode: AssemblyMode = spec.mode === 'libres' ? 'libres' : 'listados';
   const freeModeOptions = resolveFreeModeOptions(spec);
+  const surfaceRes = resolveSurfaceResistances(spec);
+  const isHorizontal = isHorizontalCategory(spec.category);
   const freeLayers = spec.freeLayers ?? [];
   const coreOpt = CORE_MAP[spec.coreType];
   const insOpt = INSULATION_MAP[spec.insulationType];
@@ -98,13 +106,95 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
     onChange({ ...spec, mode: 'listados' });
   };
 
-  const toggleFreeModeOption = (key: keyof FreeModeOptions) => {
+  type FreeModeBooleanKey =
+    | 'verifyFire'
+    | 'verifyAcoustic'
+    | 'verifyThermal'
+    | 'hygrothermalCalc';
+
+  const toggleFreeModeOption = (key: FreeModeBooleanKey) => {
     onChange({
       ...spec,
       mode: 'libres',
       freeModeOptions: {
         ...freeModeOptions,
         [key]: !freeModeOptions[key],
+      },
+    });
+  };
+
+  const handleFreeOrientationChange = (orientation: 'vertical' | 'horizontal') => {
+    if (orientation === 'vertical') {
+      const nextCat: WallCategory = isHorizontalCategory(spec.category)
+        ? 'perimetral'
+        : spec.category;
+      onChange({
+        ...spec,
+        mode: 'libres',
+        category: nextCat,
+        freeModeOptions: {
+          ...freeModeOptions,
+          heatFlow: 'horizontal',
+        },
+      });
+      return;
+    }
+
+    const nextCat: WallCategory = isHorizontalCategory(spec.category)
+      ? spec.category
+      : 'techumbre';
+    const nextFlow: HeatFlowDirection =
+      surfaceRes.heatFlow === 'descendente' ? 'descendente' : inferHeatFlowFromCategory(nextCat);
+    onChange({
+      ...spec,
+      mode: 'libres',
+      category: nextCat,
+      freeModeOptions: {
+        ...freeModeOptions,
+        heatFlow: nextFlow,
+      },
+    });
+  };
+
+  const handleFreeHorizontalSubtypeChange = (nextCat: WallCategory) => {
+    onChange({
+      ...spec,
+      mode: 'libres',
+      category: nextCat,
+      freeModeOptions: {
+        ...freeModeOptions,
+        heatFlow: inferHeatFlowFromCategory(nextCat),
+      },
+    });
+  };
+
+  const handleFreeHeatFlowChange = (heatFlow: HeatFlowDirection) => {
+    let nextCat: WallCategory = spec.category;
+    if (heatFlow === 'horizontal' && isHorizontalCategory(spec.category)) {
+      nextCat = 'perimetral';
+    } else if (heatFlow === 'ascendente' && !isHorizontalCategory(spec.category)) {
+      nextCat = 'techumbre';
+    } else if (heatFlow === 'descendente' && !isHorizontalCategory(spec.category)) {
+      nextCat = 'losa';
+    }
+    onChange({
+      ...spec,
+      mode: 'libres',
+      category: nextCat,
+      freeModeOptions: {
+        ...freeModeOptions,
+        heatFlow,
+      },
+    });
+  };
+
+  const handleFreeBoundaryChange = (adjacentBoundary: AdjacentBoundary) => {
+    onChange({
+      ...spec,
+      mode: 'libres',
+      freeModeOptions: {
+        ...freeModeOptions,
+        adjacentBoundary,
       },
     });
   };
@@ -615,13 +705,168 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
 
       {mode === 'libres' ? (
         <div className="p-4 space-y-3">
+          {/* Orientation & Heat Flow selector (auto Rsi / Rse per NCh 853) */}
+          <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-display text-xs font-bold uppercase tracking-wider text-slate-800">
+                Orientación y flujo de calor
+              </span>
+              <span className="font-mono text-[10.5px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5 tabular-nums">
+                Rsi {surfaceRes.rsi.toFixed(2).replace('.', ',')} · Rse{' '}
+                {surfaceRes.rse.toFixed(2).replace('.', ',')}
+              </span>
+            </div>
+
+            {/* Vertical / Horizontal paramento */}
+            <div className="space-y-1">
+              <div className="text-[10.5px] font-medium text-slate-600">
+                Paramento
+              </div>
+              <div className="grid grid-cols-2 gap-1 bg-white p-0.5 rounded border border-slate-200">
+                <button
+                  type="button"
+                  aria-pressed={!isHorizontal}
+                  onClick={() => handleFreeOrientationChange('vertical')}
+                  className={`px-2 py-1.5 text-[11px] font-semibold rounded-sm transition-colors cursor-pointer ${
+                    !isHorizontal
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  Vertical (Muro)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={isHorizontal}
+                  onClick={() => handleFreeOrientationChange('horizontal')}
+                  className={`px-2 py-1.5 text-[11px] font-semibold rounded-sm transition-colors cursor-pointer ${
+                    isHorizontal
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  Horizontal (Tech. / Piso)
+                </button>
+              </div>
+            </div>
+
+            {/* Horizontal element subtype when horizontal is active */}
+            {isHorizontal && (
+              <div className="space-y-1">
+                <div className="text-[10.5px] font-medium text-slate-600">
+                  Tipo de elemento horizontal
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      { value: 'techumbre', label: 'Techumbre' },
+                      { value: 'cielo', label: 'Cielo' },
+                      { value: 'losa', label: 'Losa' },
+                      { value: 'entrepiso', label: 'Entrepiso' },
+                    ] as { value: WallCategory; label: string }[]
+                  ).map((item) => {
+                    const active = spec.category === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleFreeHorizontalSubtypeChange(item.value)}
+                        className={`px-1.5 py-1 text-[10.5px] font-medium rounded border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-blue-700 text-white border-blue-800'
+                            : 'bg-white text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-50'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Heat flow direction (NCh 853) */}
+            <div className="space-y-1">
+              <div className="text-[10.5px] font-medium text-slate-600">
+                Flujo de calor (ajusta Rsi / Rse · NCh 853)
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {HEAT_FLOW_OPTIONS.map((opt) => {
+                  const active = surfaceRes.heatFlow === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleFreeHeatFlowChange(opt.value)}
+                      className={`px-1.5 py-1.5 rounded border text-center transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-emerald-700 text-white border-emerald-800'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="text-[10.5px] font-semibold leading-tight">
+                        {opt.shortLabel}
+                      </div>
+                      <div
+                        className={`font-mono text-[9px] mt-0.5 tabular-nums ${
+                          active ? 'text-emerald-100' : 'text-slate-500'
+                        }`}
+                      >
+                        Rsi {opt.rsi.toFixed(2).replace('.', ',')}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Adjacent boundary (Rse) */}
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <span className="text-[10.5px] font-medium text-slate-600">
+                Cara opuesta (Rse)
+              </span>
+              <div className="inline-flex rounded border border-slate-200 bg-white p-0.5">
+                <button
+                  type="button"
+                  aria-pressed={surfaceRes.adjacentBoundary === 'exterior'}
+                  onClick={() => handleFreeBoundaryChange('exterior')}
+                  className={`px-2 py-0.5 text-[10px] font-semibold rounded-sm transition-colors cursor-pointer ${
+                    surfaceRes.adjacentBoundary === 'exterior'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Exterior (0,04)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={surfaceRes.adjacentBoundary === 'interior'}
+                  onClick={() => handleFreeBoundaryChange('interior')}
+                  className={`px-2 py-0.5 text-[10px] font-semibold rounded-sm transition-colors cursor-pointer ${
+                    surfaceRes.adjacentBoundary === 'interior'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Interior ({surfaceRes.rsi.toFixed(2).replace('.', ',')})
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="font-display text-sm font-bold uppercase tracking-wider text-slate-800">
                 Capas ({freeLayers.length})
               </h3>
               <p className="text-[11px] text-slate-500">
-                De Cara A (Interior) a Cara B (Exterior). Sin límite de capas.
+                {spec.category === 'techumbre' || spec.category === 'cielo'
+                  ? 'De Cara A (Interior, abajo) a Cara B (Exterior, arriba). Sin límite de capas.'
+                  : isHorizontal
+                  ? 'De Cara A (Superior) a Cara B (Inferior). Sin límite de capas.'
+                  : 'De Cara A (Interior) a Cara B (Exterior). Sin límite de capas.'}
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -663,7 +908,9 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                 const usesDirectR = !isHygroExempt && !isAirLayer && mat?.thermalR !== undefined && mat?.thermalR !== null && layer.lambdaWmK === null;
                 const usesDirectSd = !isHygroExempt && mat?.vaporSdM !== undefined && mat?.vaporSdM !== null;
                 const layerSd = isHygroExempt ? null : getLayerSdM(layer);
-                const airR = isAirLayer ? getAirCavityResistance(layer.thicknessMm) : null;
+                const airR = isAirLayer
+                  ? getAirCavityResistance(layer.thicknessMm, surfaceRes.heatFlow)
+                  : null;
                 const cavityChildren = layer.children ?? [];
                 const usedMm = getCavityUsedMm(layer);
                 const remainingMm = Math.round((layer.thicknessMm - usedMm) * 10) / 10;

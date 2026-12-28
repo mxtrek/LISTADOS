@@ -269,6 +269,16 @@ export function decodeSpecFromHash(hash: string): AssemblySpec | null {
     const mode = obj.mode === 'libres' ? 'libres' : 'listados';
 
     const rawOpts = obj.freeModeOptions as Record<string, unknown> | undefined;
+    const heatFlow: NonNullable<AssemblySpec['freeModeOptions']>['heatFlow'] =
+      rawOpts?.heatFlow === 'horizontal' ||
+      rawOpts?.heatFlow === 'ascendente' ||
+      rawOpts?.heatFlow === 'descendente'
+        ? rawOpts.heatFlow
+        : undefined;
+    const adjacentBoundary: NonNullable<AssemblySpec['freeModeOptions']>['adjacentBoundary'] =
+      rawOpts?.adjacentBoundary === 'exterior' || rawOpts?.adjacentBoundary === 'interior'
+        ? rawOpts.adjacentBoundary
+        : undefined;
     const freeModeOptions =
       rawOpts && typeof rawOpts === 'object'
         ? {
@@ -276,6 +286,8 @@ export function decodeSpecFromHash(hash: string): AssemblySpec | null {
             verifyAcoustic: Boolean(rawOpts.verifyAcoustic),
             verifyThermal: Boolean(rawOpts.verifyThermal),
             hygrothermalCalc: Boolean(rawOpts.hygrothermalCalc),
+            ...(heatFlow ? { heatFlow } : {}),
+            ...(adjacentBoundary ? { adjacentBoundary } : {}),
           }
         : undefined;
 
@@ -290,7 +302,11 @@ export function decodeSpecFromHash(hash: string): AssemblySpec | null {
         obj.category === 'divisorio' ||
         obj.category === 'interior' ||
         obj.category === 'perimetral' ||
-        obj.category === 'estructural'
+        obj.category === 'estructural' ||
+        obj.category === 'cielo' ||
+        obj.category === 'losa' ||
+        obj.category === 'entrepiso' ||
+        obj.category === 'techumbre'
           ? obj.category
           : 'perimetral',
       coreType: obj.coreType as AssemblySpec['coreType'],

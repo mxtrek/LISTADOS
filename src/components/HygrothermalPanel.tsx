@@ -10,19 +10,23 @@ import {
   Thermometer,
 } from 'lucide-react';
 import type {
+  AdjacentBoundary,
   AssemblySpec,
   DitecCondensationStatus,
   ExternalReportData,
   FreeLayerHatch,
+  HeatFlowDirection,
   HygrothermalClimate,
 } from '../types/assembly';
 import { formatSdM, formatVaporMu } from '../data/ditecMaterials';
 import {
   DEFAULT_CLIMATE,
+  HEAT_FLOW_OPTIONS,
   computeHygrothermalAnalysis,
   evaluatePpdaRequirement,
   findCityOrMacro,
   resolveClimate,
+  resolveFreeModeOptions,
   type GlaserInterface,
   type HygrothermalLayerRow,
 } from '../data/hygrothermal';
@@ -597,6 +601,49 @@ export function HygrothermalPanel({
     onClimateChange({ ...DEFAULT_CLIMATE });
   };
 
+  const flowLabel =
+    result.heatFlow === 'ascendente'
+      ? 'Ascendente'
+      : result.heatFlow === 'descendente'
+      ? 'Descendente'
+      : 'Horizontal';
+
+  const handleHeatFlowUpdate = (heatFlow: HeatFlowDirection) => {
+    if (!onApplySpec) return;
+    const isHorizCat =
+      spec.category === 'cielo' ||
+      spec.category === 'losa' ||
+      spec.category === 'entrepiso' ||
+      spec.category === 'techumbre';
+    const nextCategory =
+      heatFlow === 'horizontal' && isHorizCat
+        ? 'perimetral'
+        : heatFlow === 'ascendente' && !isHorizCat
+        ? 'techumbre'
+        : heatFlow === 'descendente' && !isHorizCat
+        ? 'losa'
+        : spec.category;
+    onApplySpec({
+      ...spec,
+      category: nextCategory,
+      freeModeOptions: {
+        ...resolveFreeModeOptions(spec),
+        heatFlow,
+      },
+    });
+  };
+
+  const handleBoundaryUpdate = (adjacentBoundary: AdjacentBoundary) => {
+    if (!onApplySpec) return;
+    onApplySpec({
+      ...spec,
+      freeModeOptions: {
+        ...resolveFreeModeOptions(spec),
+        adjacentBoundary,
+      },
+    });
+  };
+
   const statusMeta = (
     status: Exclude<DitecCondensationStatus, 'auto'>
   ) => {
@@ -1147,7 +1194,9 @@ export function HygrothermalPanel({
           {result.climate.hriPct}% · Te {result.climate.teC}°C / HRe {result.climate.hrePct}%
         </span>
         <span>
-          Pvi {Math.round(result.pviPa)} Pa · Pve {Math.round(result.pvePa)} Pa · Rsi 0,13 / Rse 0,04 m²K/W
+          Pvi {Math.round(result.pviPa)} Pa · Pve {Math.round(result.pvePa)} Pa · Flujo {flowLabel.toLowerCase()} · Rsi{' '}
+          {result.rsi.toFixed(2).replace('.', ',')} / Rse{' '}
+          {result.rse.toFixed(2).replace('.', ',')} m²K/W
         </span>
       </div>
 
@@ -1318,10 +1367,72 @@ export function HygrothermalPanel({
           </div>
         </div>
 
+        {onApplySpec && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-600">
+                Flujo de calor (Rsi / Rse):
+              </span>
+              <div className="inline-flex rounded border border-slate-200 bg-white p-0.5">
+                {HEAT_FLOW_OPTIONS.map((opt) => {
+                  const active = result.heatFlow === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleHeatFlowUpdate(opt.value)}
+                      className={`px-2 py-0.5 text-[10.5px] font-semibold rounded-sm transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-emerald-700 text-white'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      }`}
+                    >
+                      {opt.shortLabel} ({opt.rsi.toFixed(2).replace('.', ',')})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-600">Rse:</span>
+              <div className="inline-flex rounded border border-slate-200 bg-white p-0.5">
+                <button
+                  type="button"
+                  aria-pressed={result.adjacentBoundary === 'exterior'}
+                  onClick={() => handleBoundaryUpdate('exterior')}
+                  className={`px-2 py-0.5 text-[10.5px] font-semibold rounded-sm transition-colors cursor-pointer whitespace-nowrap ${
+                    result.adjacentBoundary === 'exterior'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  Exterior (0,04)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={result.adjacentBoundary === 'interior'}
+                  onClick={() => handleBoundaryUpdate('interior')}
+                  className={`px-2 py-0.5 text-[10.5px] font-semibold rounded-sm transition-colors cursor-pointer whitespace-nowrap ${
+                    result.adjacentBoundary === 'interior'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                  }`}
+                >
+                  Interior ({result.rsi.toFixed(2).replace('.', ',')})
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Official source reference links */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 text-[11px] text-slate-500">
           <span>
-            Interior norma: Ti 19 °C, HRi hasta 75% · Muro: Rsi 0,13 / Rse 0,04 m²K/W · φsicr 100% (moho 80%).
+            Interior norma: Ti 19 °C, HRi hasta 75% · Flujo {flowLabel.toLowerCase()}: Rsi{' '}
+            {result.rsi.toFixed(2).replace('.', ',')} / Rse{' '}
+            {result.rse.toFixed(2).replace('.', ',')} m²K/W ({result.adjacentBoundary === 'interior' ? 'interior-interior' : 'interior-exterior'}) · φsicr 100% (moho 80%).
           </span>
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             <a

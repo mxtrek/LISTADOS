@@ -354,7 +354,11 @@ export function computeHorizontalElevationMetrics(
   isBetweenUnits = false
 ): HorizontalElevationMetrics {
   const isFree = spec.mode === 'libres';
-  const freeLayers = isFree ? spec.freeLayers ?? [] : [];
+  const rawFreeLayers = isFree ? spec.freeLayers ?? [] : [];
+  const freeLayers =
+    isFree && (spec.category === 'techumbre' || spec.category === 'cielo')
+      ? [...rawFreeLayers].reverse()
+      : rawFreeLayers;
   const freeHeights = freeLayers.map((l) => freeLayerVisualHeight(l));
 
   const eifsMm = !isFree && spec.eifsThicknessMm ? spec.eifsThicknessMm : 0;

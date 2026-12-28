@@ -1,4 +1,12 @@
-import type { AssemblySpec, FreeLayerHatch, FreeModeOptions, HygrothermalClimate } from '../types/assembly';
+import type {
+  AdjacentBoundary,
+  AssemblySpec,
+  FreeLayerHatch,
+  FreeModeOptions,
+  HeatFlowDirection,
+  HygrothermalClimate,
+  WallCategory,
+} from '../types/assembly';
 import { getAirCavityResistance, getLayerSdM } from './ditecMaterials';
 import {
   LEGACY_CITY_ID_MAP,
@@ -28,12 +36,95 @@ export const DEFAULT_CLIMATE: HygrothermalClimate = {
   hrePct: 92, // Santiago Zona D (Res. Ex. 1802 Anexo 1)
 };
 
+export interface SurfaceResistancesInfo {
+  heatFlow: HeatFlowDirection;
+  adjacentBoundary: AdjacentBoundary;
+  rsi: number;
+  rse: number;
+  label: string;
+}
+
+export const HEAT_FLOW_OPTIONS: {
+  value: HeatFlowDirection;
+  label: string;
+  shortLabel: string;
+  description: string;
+  rsi: number;
+  rseExterior: number;
+}[] = [
+  {
+    value: 'horizontal',
+    label: 'Flujo horizontal (Muro)',
+    shortLabel: 'Horizontal',
+    description: 'Paramento vertical',
+    rsi: RES_1802_INDOOR_DEFAULTS.rsiMuro,
+    rseExterior: RES_1802_INDOOR_DEFAULTS.rse,
+  },
+  {
+    value: 'ascendente',
+    label: 'Flujo ascendente (Techumbre / Cielo)',
+    shortLabel: 'Ascendente ↑',
+    description: 'Calor hacia arriba',
+    rsi: RES_1802_INDOOR_DEFAULTS.rsiAscendente,
+    rseExterior: RES_1802_INDOOR_DEFAULTS.rse,
+  },
+  {
+    value: 'descendente',
+    label: 'Flujo descendente (Piso / Losa)',
+    shortLabel: 'Descendente ↓',
+    description: 'Calor hacia abajo',
+    rsi: RES_1802_INDOOR_DEFAULTS.rsiDescendente,
+    rseExterior: RES_1802_INDOOR_DEFAULTS.rse,
+  },
+];
+
+export function inferHeatFlowFromCategory(category: WallCategory): HeatFlowDirection {
+  if (category === 'techumbre' || category === 'cielo') return 'ascendente';
+  if (category === 'losa' || category === 'entrepiso') return 'descendente';
+  return 'horizontal';
+}
+
+export function resolveSurfaceResistances(spec: AssemblySpec): SurfaceResistancesInfo {
+  const opts = spec.freeModeOptions;
+  const heatFlow: HeatFlowDirection =
+    opts?.heatFlow === 'horizontal' ||
+    opts?.heatFlow === 'ascendente' ||
+    opts?.heatFlow === 'descendente'
+      ? opts.heatFlow
+      : inferHeatFlowFromCategory(spec.category);
+
+  const adjacentBoundary: AdjacentBoundary =
+    opts?.adjacentBoundary === 'interior' ? 'interior' : 'exterior';
+
+  const rsi =
+    heatFlow === 'ascendente'
+      ? RES_1802_INDOOR_DEFAULTS.rsiAscendente
+      : heatFlow === 'descendente'
+      ? RES_1802_INDOOR_DEFAULTS.rsiDescendente
+      : RES_1802_INDOOR_DEFAULTS.rsiMuro;
+
+  const rse = adjacentBoundary === 'interior' ? rsi : RES_1802_INDOOR_DEFAULTS.rse;
+
+  const label =
+    heatFlow === 'ascendente'
+      ? 'Ascendente'
+      : heatFlow === 'descendente'
+      ? 'Descendente'
+      : 'Horizontal';
+
+  return { heatFlow, adjacentBoundary, rsi, rse, label };
+}
+
 export function resolveFreeModeOptions(spec: AssemblySpec): FreeModeOptions {
   return {
     verifyFire: spec.freeModeOptions?.verifyFire ?? DEFAULT_FREE_MODE_OPTIONS.verifyFire,
     verifyAcoustic: spec.freeModeOptions?.verifyAcoustic ?? DEFAULT_FREE_MODE_OPTIONS.verifyAcoustic,
     verifyThermal: spec.freeModeOptions?.verifyThermal ?? DEFAULT_FREE_MODE_OPTIONS.verifyThermal,
     hygrothermalCalc: spec.freeModeOptions?.hygrothermalCalc ?? DEFAULT_FREE_MODE_OPTIONS.hygrothermalCalc,
+    ...(spec.freeModeOptions?.heatFlow ? { heatFlow: spec.freeModeOptions.heatFlow } : {}),
+    ...(spec.freeModeOptions?.adjacentBoundary
+      ? { adjacentBoundary: spec.freeModeOptions.adjacentBoundary }
+      : {}),
   };
 }
 
@@ -213,6 +304,8 @@ export interface HygrothermalLayerRow {
 }
 
 export interface HygrothermalResult {
+  heatFlow: HeatFlowDirection;
+  adjacentBoundary: AdjacentBoundary;
   rsi: number;
   rse: number;
   rt: number;
@@ -258,9 +351,8 @@ export function computeHygrothermalAnalysis(
   spec: AssemblySpec,
   climate: HygrothermalClimate
 ): HygrothermalResult {
-  // Res. Ex. 1802 ANEXO 2 — Muro (flujo de calor horizontal)
-  const rsi = RES_1802_INDOOR_DEFAULTS.rsiMuro; // 0.13 m²K/W
-  const rse = RES_1802_INDOOR_DEFAULTS.rse; // 0.04 m²K/W
+  // NCh 853 / Res. Ex. 1802 ANEXO 2 — Resistencias superficiales según dirección del flujo de calor
+  const { heatFlow, adjacentBoundary, rsi, rse } = resolveSurfaceResistances(spec);
   const tiC = Number.isFinite(climate.tiC) ? climate.tiC : RES_1802_INDOOR_DEFAULTS.tiC;
   const teC = Number.isFinite(climate.teC) ? climate.teC : 2.2;
   const hriPct = Math.max(
@@ -320,7 +412,7 @@ export function computeHygrothermalAnalysis(
 
         const remMm = Math.max(0, layer.thicknessMm - usedMm);
         if (remMm >= 5) {
-          const airR = getAirCavityResistance(remMm);
+          const airR = getAirCavityResistance(remMm, heatFlow);
           flatLayers.push({
             id: `${layer.id}-air-rem`,
             label: `${code} · Aire residual`,
@@ -334,7 +426,7 @@ export function computeHygrothermalAnalysis(
           });
         }
       } else {
-        const airR = getAirCavityResistance(layer.thicknessMm);
+        const airR = getAirCavityResistance(layer.thicknessMm, heatFlow);
         flatLayers.push({
           id: layer.id,
           label: `${code} · ${layer.name}`,
@@ -486,6 +578,8 @@ export function computeHygrothermalAnalysis(
     : interfaces.filter((i) => i.condensation);
 
   return {
+    heatFlow,
+    adjacentBoundary,
     rsi,
     rse,
     rt,
