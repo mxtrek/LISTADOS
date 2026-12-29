@@ -1378,31 +1378,31 @@ export default function App() {
             >
               {/* Initial start overlay shown over a blurred detail preview on desktop, and directly at top on mobile */}
               {showStartOverlay && !isPrintPreview && (
-                <div className="no-print relative lg:absolute lg:inset-0 z-20 flex items-start lg:items-center justify-center p-0 sm:p-2 lg:p-5 bg-transparent lg:bg-white/45 lg:backdrop-blur-[2px] rounded-md lg:overflow-y-auto pane-scroll">
-                  <div className="w-full max-w-2xl bg-white lg:bg-white/95 border border-slate-200 shadow-sm lg:shadow-xl rounded-xl p-4 sm:p-6 text-center space-y-4">
-                    <div className="space-y-1.5">
-                      <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-blue-700">
+                <div className="no-print relative lg:absolute lg:inset-0 z-20 flex items-start justify-center p-0 sm:p-2 lg:p-4 bg-transparent lg:bg-white/45 lg:backdrop-blur-[2px] rounded-md lg:overflow-y-auto pane-scroll">
+                  <div className="w-full max-w-xl my-auto bg-white lg:bg-white/95 border border-slate-200 shadow-sm lg:shadow-xl rounded-xl p-4 sm:p-5 space-y-3.5">
+                    <div className="text-center space-y-1">
+                      <div className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.18em] text-blue-700">
                         Soluciones Constructivas
                       </div>
-                      <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-slate-900 leading-tight">
+                      <h2 className="font-display text-xl sm:text-2xl font-bold uppercase tracking-wide text-slate-900 leading-tight">
                         ¿Cómo quieres comenzar?
                       </h2>
-                      <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
-                        Elige una modalidad para configurar tu detalle constructivo, buscar en listados oficiales, analizar capas libres, revisar requisitos o retomar un detalle guardado.
+                      <p className="text-xs text-slate-600 max-w-md mx-auto leading-snug">
+                        Elige una modalidad para configurar tu detalle, buscar en listados oficiales, analizar capas libres, revisar requisitos o abrir un guardado.
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 text-left">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
                       <button
                         type="button"
                         onClick={handleStartDesigner}
-                        className="group flex flex-col gap-2 p-3.5 sm:p-4 rounded-lg border border-slate-200 bg-white hover:border-blue-600 hover:bg-blue-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                        className="group flex items-start gap-2.5 p-2.5 sm:p-3 rounded-lg border border-slate-200 bg-white hover:border-blue-600 hover:bg-blue-50/40 transition-all cursor-pointer shadow-xs hover:shadow-sm text-left"
                       >
-                        <div className="w-9 h-9 rounded-lg bg-slate-900 text-white group-hover:bg-blue-700 flex items-center justify-center transition-colors">
+                        <div className="w-8 h-8 rounded-md bg-slate-900 text-white group-hover:bg-blue-700 flex items-center justify-center transition-colors shrink-0 mt-0.5">
                           <SlidersHorizontal className="w-4 h-4" />
                         </div>
-                        <div className="space-y-0.5">
-                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="text-[13px] font-bold text-slate-900 leading-tight">
                             Diseñar una solución
                           </div>
                           <div className="text-[11px] text-slate-600 leading-snug">
@@ -1414,17 +1414,17 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleStartProposer}
-                        className="group flex flex-col gap-2 p-3.5 sm:p-4 rounded-lg border border-blue-200 bg-blue-50/40 hover:border-blue-700 hover:bg-blue-50 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                        className="group flex items-start gap-2.5 p-2.5 sm:p-3 rounded-lg border border-blue-200 bg-blue-50/40 hover:border-blue-700 hover:bg-blue-50 transition-all cursor-pointer shadow-xs hover:shadow-sm text-left"
                       >
-                        <div className="w-9 h-9 rounded-lg bg-blue-700 text-white group-hover:bg-blue-800 flex items-center justify-center transition-colors">
+                        <div className="w-8 h-8 rounded-md bg-blue-700 text-white group-hover:bg-blue-800 flex items-center justify-center transition-colors shrink-0 mt-0.5">
                           <Lightbulb className="w-4 h-4" />
                         </div>
-                        <div className="space-y-0.5">
-                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="text-[13px] font-bold text-slate-900 leading-tight">
                             Buscar soluciones
                           </div>
                           <div className="text-[11px] text-slate-600 leading-snug">
-                            Elige núcleo, resistencia al fuego, acústica y configuración estructural para ver alternativas al instante.
+                            Elige núcleo, resistencia al fuego, acústica y configuración para ver alternativas al instante.
                           </div>
                         </div>
                       </button>
@@ -1432,13 +1432,13 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleStartFreeLayers}
-                        className="group flex flex-col gap-2 p-3.5 sm:p-4 rounded-lg border border-slate-200 bg-white hover:border-emerald-600 hover:bg-emerald-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                        className="group flex items-start gap-2.5 p-2.5 sm:p-3 rounded-lg border border-slate-200 bg-white hover:border-emerald-600 hover:bg-emerald-50/40 transition-all cursor-pointer shadow-xs hover:shadow-sm text-left"
                       >
-                        <div className="w-9 h-9 rounded-lg bg-emerald-700 text-white group-hover:bg-emerald-800 flex items-center justify-center transition-colors">
+                        <div className="w-8 h-8 rounded-md bg-emerald-700 text-white group-hover:bg-emerald-800 flex items-center justify-center transition-colors shrink-0 mt-0.5">
                           <Layers className="w-4 h-4" />
                         </div>
-                        <div className="space-y-0.5">
-                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="text-[13px] font-bold text-slate-900 leading-tight">
                             Capas libres
                           </div>
                           <div className="text-[11px] text-slate-600 leading-snug">
@@ -1450,18 +1450,18 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleStartSaved}
-                        className="group flex flex-col gap-2 p-3.5 sm:p-4 rounded-lg border border-slate-200 bg-white hover:border-amber-600 hover:bg-amber-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                        className="group flex items-start gap-2.5 p-2.5 sm:p-3 rounded-lg border border-slate-200 bg-white hover:border-amber-600 hover:bg-amber-50/40 transition-all cursor-pointer shadow-xs hover:shadow-sm text-left"
                       >
-                        <div className="w-9 h-9 rounded-lg bg-amber-600 text-white group-hover:bg-amber-700 flex items-center justify-center transition-colors">
+                        <div className="w-8 h-8 rounded-md bg-amber-600 text-white group-hover:bg-amber-700 flex items-center justify-center transition-colors shrink-0 mt-0.5">
                           <FolderOpen className="w-4 h-4" />
                         </div>
-                        <div className="space-y-0.5">
-                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="text-[13px] font-bold text-slate-900 leading-tight">
                             Cargar un detalle guardado
                           </div>
                           <div className="text-[11px] text-slate-600 leading-snug">
                             {savedItems.length > 0
-                              ? `Abre uno de tus ${savedItems.length} ${savedItems.length === 1 ? 'detalle guardado' : 'detalles guardados'} o importa un archivo JSON.`
+                              ? `Abre uno de tus ${savedItems.length} ${savedItems.length === 1 ? 'detalle guardado' : 'detalles guardados'} o importa un JSON.`
                               : 'Abre tus detalles guardados localmente o importa un archivo JSON.'}
                           </div>
                         </div>
@@ -1470,13 +1470,13 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleStartRequirements}
-                        className="group sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 p-3.5 sm:p-4 rounded-lg border border-orange-200 bg-orange-50/45 hover:border-orange-600 hover:bg-orange-50 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                        className="group sm:col-span-2 flex items-start sm:items-center gap-2.5 p-2.5 sm:p-3 rounded-lg border border-orange-200 bg-orange-50/45 hover:border-orange-600 hover:bg-orange-50 transition-all cursor-pointer shadow-xs hover:shadow-sm text-left"
                       >
-                        <div className="w-9 h-9 rounded-lg bg-orange-600 text-white group-hover:bg-orange-700 flex items-center justify-center transition-colors shrink-0">
+                        <div className="w-8 h-8 rounded-md bg-orange-600 text-white group-hover:bg-orange-700 flex items-center justify-center transition-colors shrink-0">
                           <ClipboardCheck className="w-4 h-4" />
                         </div>
                         <div className="space-y-0.5 min-w-0">
-                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                          <div className="text-[13px] font-bold text-slate-900 leading-tight">
                             Revisar requisitos
                           </div>
                           <div className="text-[11px] text-slate-600 leading-snug">
