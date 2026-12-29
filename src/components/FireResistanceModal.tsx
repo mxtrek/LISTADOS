@@ -22,6 +22,8 @@ import {
   type FireBuildingType,
   type FireDestinoDef,
 } from '../data/ogucFireTables';
+import { OGUC_ACOUSTIC_PDF_PATH } from '../data/ogucAcousticRules';
+import { AcousticRequirementsPanel } from './AcousticRequirementsPanel';
 
 export interface FireSelectionPayload {
   fireMinutes: number;
@@ -40,6 +42,7 @@ interface FireResistanceModalProps {
 
 interface FireRequirementsSectionProps {
   onApplyFireRating?: (payload: FireSelectionPayload) => void;
+  onApplyAcousticRating?: (minRw: number) => void;
   onGoToDesigner?: () => void;
   onGoToProposer?: () => void;
 }
@@ -582,24 +585,6 @@ function ParameterField({ calc, idPrefix }: { calc: FireCalcState; idPrefix: str
         </div>
       )}
 
-      {calc.canApplyArt435N14 && (
-        <div className="border border-amber-200 bg-amber-50/70 rounded-md p-2.5 space-y-1">
-          <label className="flex items-start gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={calc.applyArt435N14}
-              onChange={(e) => calc.setApplyArt435N14(e.target.checked)}
-              className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
-            />
-            <span className="text-[11px] text-amber-950 leading-snug">
-              <strong className="block">
-                Aplicar Art. 4.3.5 N° 14 (Vivienda ≤ 140 m² y hasta 2 pisos)
-              </strong>
-              Elementos y componentes soportantes con resistencia al fuego a lo menos <strong>F-15</strong>, siempre que el muro de adosamiento o divisorio cumpla columna (4) (<strong>F-60</strong>).
-            </span>
-          </label>
-        </div>
-      )}
     </div>
   );
 }
@@ -692,6 +677,26 @@ function FireResultsPanel({
           </div>
         )}
       </div>
+
+      {/* Excepción Art. 4.3.5 N° 14 dentro de la columna de fuego */}
+      {calc.canApplyArt435N14 && (
+        <div className="border border-amber-200 bg-amber-50/75 rounded-lg p-3">
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={calc.applyArt435N14}
+              onChange={(e) => calc.setApplyArt435N14(e.target.checked)}
+              className="mt-0.5 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
+            />
+            <span className="text-[11px] text-amber-950 leading-snug">
+              <strong className="block">
+                Aplicar Art. 4.3.5 N° 14 (Vivienda ≤ 140 m² y hasta 2 pisos)
+              </strong>
+              Viviendas aisladas, pareadas o continuas de hasta 2 pisos y superficie edificada ≤ 140 m²: requieren a lo menos <strong>F-15</strong> en todos sus elementos y componentes soportantes, siempre que el muro de adosamiento o divisorio cumpla columna (4) (<strong>F-60</strong>).
+            </span>
+          </label>
+        </div>
+      )}
 
       {/* Art. 4.3.3 Elements List */}
       <div className="border border-slate-200 rounded-lg overflow-hidden bg-white">
@@ -894,6 +899,7 @@ export function FireResistanceModal({
 
 export function FireRequirementsSection({
   onApplyFireRating,
+  onApplyAcousticRating,
   onGoToDesigner,
   onGoToProposer,
 }: FireRequirementsSectionProps) {
@@ -956,7 +962,7 @@ export function FireRequirementsSection({
       {/* PARTS 2, 3, 4 (Bottom 3 columns): Fuego | Acústicos | Térmicos */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Column 1 (Left): Requerimientos de fuego */}
-        <section className="lg:col-span-6 bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-4 py-3 bg-amber-50/70 border-b border-amber-200/80 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Flame className="w-4 h-4 text-amber-700 shrink-0" />
@@ -983,8 +989,8 @@ export function FireRequirementsSection({
           </div>
         </section>
 
-        {/* Column 2 (Center): Requerimientos acústicos — Próximamente */}
-        <section className="lg:col-span-3 bg-white border border-slate-200 rounded-lg overflow-hidden">
+        {/* Column 2 (Center): Requerimientos acústicos (OGUC Art. 4.1.6 y Art. 4.1.5) */}
+        <section className="lg:col-span-4 bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-4 py-3 bg-blue-50/60 border-b border-blue-200/70 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Volume2 className="w-4 h-4 text-blue-700 shrink-0" />
@@ -992,17 +998,23 @@ export function FireRequirementsSection({
                 Requerimientos acústicos
               </h3>
             </div>
+            <a
+              href={`${OGUC_ACOUSTIC_PDF_PATH}#page=1`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline shrink-0"
+            >
+              OGUC Art. 4.1.6
+              <ExternalLink className="w-3 h-3" />
+            </a>
           </div>
-          <div className="p-6 text-center space-y-2.5">
-            <div className="w-10 h-10 rounded-full bg-blue-50 border border-blue-200 flex items-center justify-center mx-auto">
-              <Clock className="w-5 h-5 text-blue-600" />
-            </div>
-            <div className="inline-block px-2.5 py-0.5 rounded bg-blue-100 text-blue-900 text-[11px] font-semibold uppercase tracking-wide">
-              Próximamente
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Esta sección estará disponible en una próxima actualización.
-            </p>
+          <div className="p-4">
+            <AcousticRequirementsPanel
+              destinoId={calc.destino.id}
+              destinoName={calc.destino.name}
+              floors={calc.floors}
+              onApplyAcousticRating={onApplyAcousticRating}
+            />
           </div>
         </section>
 

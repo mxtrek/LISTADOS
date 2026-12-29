@@ -126,6 +126,7 @@ interface SolutionProposerProps {
   onRequirementsChange?: (reqs: { minFire: number; minRw: number }) => void;
   onBackToDesigner?: () => void;
   externalFireSelection?: FireSelectionPayload | null;
+  externalAcousticMinRw?: number | null;
 }
 
 export function SolutionProposer({
@@ -138,15 +139,20 @@ export function SolutionProposer({
   onRequirementsChange,
   onBackToDesigner,
   externalFireSelection,
+  externalAcousticMinRw,
 }: SolutionProposerProps) {
   const [minFire, setMinFire] = useState<number>(externalFireSelection?.fireMinutes ?? 0);
-  const [minRw, setMinRw] = useState<number>(0);
+  const [minRw, setMinRw] = useState<number>(externalAcousticMinRw ?? 0);
   const [selectedCore, setSelectedCore] = useState<CoreType | 'all'>('all');
   const [selectedStudConfig, setSelectedStudConfig] = useState<StudConfig | 'all'>('all');
   const [elementFilter, setElementFilter] = useState<ElementFilter>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [onlyAsim, setOnlyAsim] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<'dual' | 'fire' | 'acoustic'>('fire');
+  const [activeTab, setActiveTab] = useState<'dual' | 'fire' | 'acoustic'>(
+    externalAcousticMinRw && externalAcousticMinRw > 0 && !(externalFireSelection?.fireMinutes)
+      ? 'acoustic'
+      : 'fire'
+  );
   const [showFireModal, setShowFireModal] = useState<boolean>(false);
   const [fireOriginSummary, setFireOriginSummary] = useState<FireSelectionPayload | null>(
     externalFireSelection ?? null
@@ -160,6 +166,12 @@ export function SolutionProposer({
       setActiveTab((prev) => (minRw > 0 ? 'dual' : prev === 'acoustic' ? 'fire' : prev));
     }
   }, [externalFireSelection, minRw]);
+
+  useEffect(() => {
+    if (!externalAcousticMinRw || externalAcousticMinRw <= 0) return;
+    setMinRw(externalAcousticMinRw);
+    setActiveTab((prev) => (minFire > 0 ? 'dual' : prev === 'fire' ? 'acoustic' : prev));
+  }, [externalAcousticMinRw, minFire]);
 
   useEffect(() => {
     onRequirementsChange?.({ minFire, minRw });

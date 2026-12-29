@@ -248,6 +248,7 @@ export default function App() {
     minRw: 0,
   });
   const [pendingFireSelection, setPendingFireSelection] = useState<FireSelectionPayload | null>(null);
+  const [pendingAcousticMinRw, setPendingAcousticMinRw] = useState<number | null>(null);
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [selectedPrintFire, setSelectedPrintFire] = useState<FireSolution | null>(null);
   const [selectedPrintAcoustic, setSelectedPrintAcoustic] = useState<AcousticSolution | null>(null);
@@ -876,6 +877,14 @@ export default function App() {
     scrollPanesToTop();
   };
 
+  const handleApplyAcousticFromRequirements = (minRw: number) => {
+    setPendingAcousticMinRw(minRw);
+    setWorkspaceMode('proponer');
+    setShowStartOverlay(false);
+    setView('configurador');
+    scrollPanesToTop();
+  };
+
   const specFromFire = (sol: FireSolution): AssemblySpec => ({
     id: `fire-${sol.id}`,
     code: sol.code,
@@ -1298,6 +1307,7 @@ export default function App() {
                   onRequirementsChange={setProposerReqs}
                   onBackToDesigner={handleStartDesigner}
                   externalFireSelection={pendingFireSelection}
+                  externalAcousticMinRw={pendingAcousticMinRw}
                 />
               ) : (
                 <AssemblyForm spec={spec} onChange={setSpec} customMaterials={customMaterials} />
@@ -1933,6 +1943,7 @@ export default function App() {
         {view === 'requisitos' && (
           <FireRequirementsSection
             onApplyFireRating={handleApplyFireFromRequirements}
+            onApplyAcousticRating={handleApplyAcousticFromRequirements}
             onGoToProposer={handleStartProposer}
             onGoToDesigner={handleStartDesigner}
           />
