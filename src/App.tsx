@@ -6,6 +6,7 @@ import {
   BookmarkCheck,
   BookOpen,
   Building2,
+  ClipboardCheck,
   Database,
   FolderOpen,
   Layers,
@@ -44,6 +45,7 @@ import { CatalogExplorer } from './components/CatalogExplorer';
 import { SavedAssemblies } from './components/SavedAssemblies';
 import { NormativeGuide } from './components/NormativeGuide';
 import { MaterialsLibrary } from './components/MaterialsLibrary';
+import { RequirementsSelector } from './components/RequirementsSelector';
 import { SaveDetailModal } from './components/SaveDetailModal';
 import {
   PrintTitleModal,
@@ -79,7 +81,7 @@ import {
   type ProjectMeta,
 } from './utils/projectPositions';
 
-type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas' | 'materiales';
+type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas' | 'materiales' | 'requisitos';
 
 const STORAGE_KEY = 'escantillon_saved_v1';
 
@@ -1092,6 +1094,7 @@ export default function App() {
       label: customMaterials.length > 0 ? `Materiales (${customMaterials.length})` : 'Materiales',
       icon: Package,
     },
+    { id: 'requisitos', label: 'Requisitos', icon: ClipboardCheck },
   ];
 
   return (
@@ -1887,6 +1890,15 @@ export default function App() {
             onSaveCustom={handleSaveCustomMaterial}
             onDeleteCustom={handleDeleteCustomMaterial}
             onImportCustom={handleImportCustomMaterials}
+          />
+        )}
+
+        {view === 'requisitos' && (
+          <RequirementsSelector
+            onContinue={() => {
+              setShowStartOverlay(false);
+              setView('configurador');
+            }}
           />
         )}
       </main>

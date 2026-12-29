@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Calculator,
   ExternalLink,
   Flame,
   Layers,
@@ -25,6 +26,10 @@ import {
   isHorizontalCategory,
 } from '../data/catalogOptions';
 import { evaluateMatch } from '../utils/matcher';
+import {
+  FireResistanceModal,
+  type FireSelectionPayload,
+} from './FireResistanceModal';
 
 export type ElementFilter = 'all' | 'muros' | 'cielo' | 'losa' | 'entrepiso' | 'techumbre';
 
@@ -140,6 +145,8 @@ export function SolutionProposer({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [onlyAsim, setOnlyAsim] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'dual' | 'fire' | 'acoustic'>('fire');
+  const [showFireModal, setShowFireModal] = useState<boolean>(false);
+  const [fireOriginSummary, setFireOriginSummary] = useState<FireSelectionPayload | null>(null);
 
   useEffect(() => {
     onRequirementsChange?.({ minFire, minRw });
@@ -298,8 +305,17 @@ export function SolutionProposer({
 
   const handleSetMinFire = (val: number) => {
     setMinFire(val);
+    setFireOriginSummary(null);
     if (val > 0 && minRw > 0) setActiveTab('dual');
     else if (val > 0) setActiveTab('fire');
+  };
+
+  const handleApplyFireFromModal = (payload: FireSelectionPayload) => {
+    setMinFire(payload.fireMinutes);
+    setFireOriginSummary(payload);
+    if (payload.fireMinutes > 0 && minRw > 0) setActiveTab('dual');
+    else if (payload.fireMinutes > 0) setActiveTab('fire');
+    setShowFireModal(false);
   };
 
   const handleSetMinRw = (val: number) => {
@@ -316,6 +332,7 @@ export function SolutionProposer({
     setElementFilter('all');
     setSearchQuery('');
     setOnlyAsim(false);
+    setFireOriginSummary(null);
     setActiveTab('fire');
   };
 
@@ -328,7 +345,7 @@ export function SolutionProposer({
             Propuesta de soluciones
           </h2>
           <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-            Elige fuego, acústica y núcleo. Haz clic en una solución para ver su corte.
+            Elige núcleo, fuego y acústica. Haz clic en una solución para ver su corte.
           </p>
         </div>
         {hasAnyFilter && (
@@ -343,88 +360,14 @@ export function SolutionProposer({
         )}
       </div>
 
-      {/* Step selectors in requested order: 1. F -> 2. Acústica -> 3. Núcleo */}
+      {/* Step selectors in requested order: 1. Núcleo -> 2. F -> 3. Acústica */}
       <div className="divide-y divide-slate-200/80">
-        {/* Step 1: Fire rating */}
-        <div className="px-4 py-3 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-              <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-600 text-white text-[10px] font-bold">
-                1
-              </span>
-              <Flame className="w-3.5 h-3.5 text-amber-600" />
-              Resistencia al fuego (F)
-            </label>
-            {minFire > 0 && (
-              <span className="font-mono text-[10.5px] font-semibold text-amber-800">
-                ≥ F-{minFire}
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-5 gap-1">
-            {FIRE_STEPS.map((opt) => {
-              const active = minFire === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => handleSetMinFire(opt.value)}
-                  className={`px-1.5 py-1.5 text-[11px] font-mono font-semibold rounded border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-amber-600 text-white border-amber-700'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-amber-50 hover:border-amber-300'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Step 2: Acoustic rating */}
-        <div className="px-4 py-3 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-              <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-blue-700 text-white text-[10px] font-bold">
-                2
-              </span>
-              <Volume2 className="w-3.5 h-3.5 text-blue-700" />
-              Resistencia acústica (Rw / R&apos;w dB)
-            </label>
-            {minRw > 0 && (
-              <span className="font-mono text-[10.5px] font-semibold text-blue-800">
-                ≥ {minRw} dB
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-4 gap-1">
-            {ACOUSTIC_STEPS.map((opt) => {
-              const active = minRw === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => handleSetMinRw(opt.value)}
-                  className={`px-1.5 py-1.5 text-[11px] font-mono font-semibold rounded border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-blue-700 text-white border-blue-800'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Step 3: Core / Structure material */}
+        {/* Step 1: Core / Structure material */}
         <div className="px-4 py-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
               <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-slate-800 text-white text-[10px] font-bold">
-                3
+                1
               </span>
               <Layers className="w-3.5 h-3.5 text-slate-700" />
               Material del núcleo o estructura
@@ -546,6 +489,101 @@ export function SolutionProposer({
               placeholder="Buscar código (ej. ASIM), marca o placa..."
               className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] bg-slate-50 border border-slate-200 rounded text-slate-900 focus:outline-none focus:bg-white focus:ring-1 focus:ring-blue-600"
             />
+          </div>
+        </div>
+
+        {/* Step 2: Fire rating */}
+        <div className="px-4 py-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+              <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-600 text-white text-[10px] font-bold">
+                2
+              </span>
+              <Flame className="w-3.5 h-3.5 text-amber-600" />
+              Resistencia al fuego (F)
+            </label>
+            <div className="flex items-center gap-1.5">
+              {minFire > 0 && (
+                <span className="font-mono text-[10.5px] font-semibold text-amber-800">
+                  ≥ F-{minFire}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowFireModal(true)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded hover:bg-amber-100 hover:border-amber-400 transition-colors cursor-pointer whitespace-nowrap"
+                title="Determinar la resistencia al fuego requerida según OGUC Art. 4.3.3 y 4.3.4"
+              >
+                <Calculator className="w-3 h-3 text-amber-700" />
+                Definir F requerida
+              </button>
+            </div>
+          </div>
+          {fireOriginSummary && (
+            <div className="px-2.5 py-1.5 rounded bg-amber-50/80 border border-amber-200 text-[10.5px] text-amber-950 leading-snug">
+              <span className="font-semibold">
+                OGUC Tipo {fireOriginSummary.buildingType}
+              </span>
+              {' · '}
+              {fireOriginSummary.destinoName} ({fireOriginSummary.floors}p) · ({fireOriginSummary.elementCol}) {fireOriginSummary.elementName}
+              {fireOriginSummary.art435N14Applied ? ' (Art. 4.3.5 N°14)' : ''}
+            </div>
+          )}
+          <div className="grid grid-cols-5 gap-1">
+            {FIRE_STEPS.map((opt) => {
+              const active = minFire === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => handleSetMinFire(opt.value)}
+                  className={`px-1.5 py-1.5 text-[11px] font-mono font-semibold rounded border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-amber-600 text-white border-amber-700'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-amber-50 hover:border-amber-300'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Step 3: Acoustic rating */}
+        <div className="px-4 py-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+              <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-blue-700 text-white text-[10px] font-bold">
+                3
+              </span>
+              <Volume2 className="w-3.5 h-3.5 text-blue-700" />
+              Resistencia acústica (Rw / R&apos;w dB)
+            </label>
+            {minRw > 0 && (
+              <span className="font-mono text-[10.5px] font-semibold text-blue-800">
+                ≥ {minRw} dB
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-4 gap-1">
+            {ACOUSTIC_STEPS.map((opt) => {
+              const active = minRw === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => handleSetMinRw(opt.value)}
+                  className={`px-1.5 py-1.5 text-[11px] font-mono font-semibold rounded border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-blue-700 text-white border-blue-800'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -875,6 +913,12 @@ export function SolutionProposer({
             Volver a diseñar manualmente
           </button>
         </div>
+      )}
+      {showFireModal && (
+        <FireResistanceModal
+          onClose={() => setShowFireModal(false)}
+          onApplyFireRating={handleApplyFireFromModal}
+        />
       )}
     </div>
   );

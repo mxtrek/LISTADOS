@@ -17,7 +17,7 @@ export const OGUC_THERMAL_ZONES_2025: OgucThermalZoneReq[] = [
   { zone: 'A', label: 'Zona A', maxUMuro: 2.1, minRtMuro: 0.48, maxUMuroEquip: 2.0, minRtMuroEquip: 0.5, maxUTech: 0.84, minRtTech: 1.19, maxUPisoVent: 3.6, minRtPisoVent: 0.28 },
   { zone: 'B', label: 'Zona B', maxUMuro: 0.8, minRtMuro: 1.25, maxUMuroEquip: 0.8, minRtMuroEquip: 1.25, maxUTech: 0.47, minRtTech: 2.13, maxUPisoVent: 0.7, minRtPisoVent: 1.43 },
   { zone: 'C', label: 'Zona C', maxUMuro: 0.8, minRtMuro: 1.25, maxUMuroEquip: 0.8, minRtMuroEquip: 1.25, maxUTech: 0.47, minRtTech: 2.13, maxUPisoVent: 0.87, minRtPisoVent: 1.15 },
-  { zone: 'D', label: 'Zona D', maxUMuro: 0.8, minRtMuro: 1.25, maxUMuroEquip: 0.8, minRtMuroEquip: 1.25, maxUTech: 0.38, minRtTech: 2.63, maxUPisoVent: 0.6, minRtPisoVent: 1.67 },
+  { zone: 'D', label: 'Zona D', maxUMuro: 0.8, minRtMuro: 1.25, maxUMuroEquip: 0.6, minRtMuroEquip: 1.67, maxUTech: 0.38, minRtTech: 2.63, maxUPisoVent: 0.6, minRtPisoVent: 1.67 },
   { zone: 'E', label: 'Zona E', maxUMuro: 0.6, minRtMuro: 1.67, maxUMuroEquip: 0.6, minRtMuroEquip: 1.67, maxUTech: 0.33, minRtTech: 3.03, maxUPisoVent: 0.6, minRtPisoVent: 1.67 },
   { zone: 'F', label: 'Zona F', maxUMuro: 0.45, minRtMuro: 2.22, maxUMuroEquip: 0.45, minRtMuroEquip: 2.22, maxUTech: 0.28, minRtTech: 3.57, maxUPisoVent: 0.5, minRtPisoVent: 2.0 },
   { zone: 'G', label: 'Zona G', maxUMuro: 0.4, minRtMuro: 2.5, maxUMuroEquip: 0.4, minRtMuroEquip: 2.5, maxUTech: 0.28, minRtTech: 3.57, maxUPisoVent: 0.39, minRtPisoVent: 2.56 },
