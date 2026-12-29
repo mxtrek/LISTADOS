@@ -10,6 +10,7 @@ import {
   Layers,
   Lightbulb,
   Mail,
+  Package,
   Printer,
   Share2,
   SlidersHorizontal,
@@ -40,6 +41,7 @@ import { HygrothermalPanel } from './components/HygrothermalPanel';
 import { CatalogExplorer } from './components/CatalogExplorer';
 import { SavedAssemblies } from './components/SavedAssemblies';
 import { NormativeGuide } from './components/NormativeGuide';
+import { MaterialsLibrary } from './components/MaterialsLibrary';
 import { SaveDetailModal } from './components/SaveDetailModal';
 import {
   PrintTitleModal,
@@ -56,8 +58,16 @@ import {
   extractFireSolutionCrop,
 } from './utils/officialPdfCropper';
 import { resolveFreeModeOptions } from './data/hygrothermal';
+import {
+  syncCustomMaterials,
+  type DitecMaterialEntry,
+} from './data/ditecMaterials';
+import {
+  loadCustomMaterials,
+  saveCustomMaterials,
+} from './utils/customMaterials';
 
-type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas';
+type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas' | 'materiales';
 
 const STORAGE_KEY = 'escantillon_saved_v1';
 
@@ -190,6 +200,11 @@ export default function App() {
     };
   });
   const [savedItems, setSavedItems] = useState<SavedAssembly[]>(loadInitialSaved);
+  const [customMaterials, setCustomMaterials] = useState<DitecMaterialEntry[]>(() => {
+    const initial = loadCustomMaterials();
+    syncCustomMaterials(initial);
+    return initial;
+  });
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [shareSpec, setShareSpec] = useState<AssemblySpec | null>(null);
@@ -765,11 +780,48 @@ export default function App() {
     setSavedItems((prev) => [...imported, ...prev]);
   };
 
+  useEffect(() => {
+    syncCustomMaterials(customMaterials);
+    saveCustomMaterials(customMaterials);
+  }, [customMaterials]);
+
+  const handleSaveCustomMaterial = (material: DitecMaterialEntry) => {
+    setCustomMaterials((prev) => {
+      const exists = prev.some((m) => m.id === material.id);
+      const next = exists
+        ? prev.map((m) => (m.id === material.id ? material : m))
+        : [material, ...prev];
+      syncCustomMaterials(next);
+      return next;
+    });
+  };
+
+  const handleDeleteCustomMaterial = (id: string) => {
+    setCustomMaterials((prev) => {
+      const next = prev.filter((m) => m.id !== id);
+      syncCustomMaterials(next);
+      return next;
+    });
+  };
+
+  const handleImportCustomMaterials = (imported: DitecMaterialEntry[]) => {
+    setCustomMaterials((prev) => {
+      const next = [...imported, ...prev];
+      syncCustomMaterials(next);
+      return next;
+    });
+  };
+
   const navItems: { id: AppView; label: string; icon: typeof SlidersHorizontal }[] = [
     { id: 'configurador', label: 'Configurador', icon: SlidersHorizontal },
     { id: 'listados', label: 'Listados', icon: Database },
     { id: 'guardados', label: `Guardados (${savedItems.length})`, icon: Bookmark },
     { id: 'normativas', label: 'Normativas', icon: BookOpen },
+    {
+      id: 'materiales',
+      label: customMaterials.length > 0 ? `Materiales (${customMaterials.length})` : 'Materiales',
+      icon: Package,
+    },
   ];
 
   return (
@@ -956,7 +1008,7 @@ export default function App() {
                   onBackToDesigner={handleStartDesigner}
                 />
               ) : (
-                <AssemblyForm spec={spec} onChange={setSpec} />
+                <AssemblyForm spec={spec} onChange={setSpec} customMaterials={customMaterials} />
               )}
 
               <footer className="bg-white border border-slate-200 rounded-md p-3.5 flex items-start gap-3">
@@ -1512,6 +1564,15 @@ export default function App() {
         )}
 
         {view === 'normativas' && <NormativeGuide />}
+
+        {view === 'materiales' && (
+          <MaterialsLibrary
+            customMaterials={customMaterials}
+            onSaveCustom={handleSaveCustomMaterial}
+            onDeleteCustom={handleDeleteCustomMaterial}
+            onImportCustom={handleImportCustomMaterials}
+          />
+        )}
       </main>
 
       {isSaveModalOpen && (

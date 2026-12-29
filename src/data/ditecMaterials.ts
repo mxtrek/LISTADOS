@@ -1,6 +1,7 @@
 import type { FreeLayer, FreeLayerHatch, VaporValue } from '../types/assembly';
 
 export type MaterialLibraryGroup =
+  | 'Materiales propios'
   | 'Estructuras con cavidad'
   | 'Cámara de aire (NCh 853 / NCh 1973)'
   | 'DITEC (nov. 2025)'
@@ -35,6 +36,14 @@ export interface DitecMaterialEntry {
   /** Exempt from hygrothermal & condensation calculation per Res. Ex. 1802 §1.3 */
   hygroExempt?: boolean;
   note?: string;
+  /** Source label (e.g. manufacturer sheet or normative table) */
+  source?: string;
+  /** Optional safe URL (http/https or bundled relative asset URL) */
+  sourceUrl?: string;
+  /** True when created by the user and persisted locally */
+  isCustom?: boolean;
+  /** ISO timestamp when saved/updated */
+  savedAt?: string;
 }
 
 const INS_THICKNESSES = [30, 40, 50, 60, 80, 100, 120, 140];
@@ -981,6 +990,7 @@ export const FREE_MATERIALS_LIBRARY: DitecMaterialEntry[] = [
 ];
 
 export const FREE_MATERIAL_GROUPS: MaterialLibraryGroup[] = [
+  'Materiales propios',
   'Estructuras con cavidad',
   'Cámara de aire (NCh 853 / NCh 1973)',
   'DITEC (nov. 2025)',
@@ -989,9 +999,141 @@ export const FREE_MATERIAL_GROUPS: MaterialLibraryGroup[] = [
   'ISO 10456 — Tabla 5 (Sd)',
 ];
 
-export const FREE_MATERIAL_MAP: Record<string, DitecMaterialEntry> = Object.fromEntries(
+const BUILTIN_MATERIAL_MAP: Record<string, DitecMaterialEntry> = Object.fromEntries(
   FREE_MATERIALS_LIBRARY.map((m) => [m.id, m])
 );
+
+export const FREE_MATERIAL_MAP: Record<string, DitecMaterialEntry> = {
+  ...BUILTIN_MATERIAL_MAP,
+};
+
+let customMaterialsRegistry: DitecMaterialEntry[] = [];
+
+export function syncCustomMaterials(items: DitecMaterialEntry[]): void {
+  customMaterialsRegistry = items.slice();
+  for (const key of Object.keys(FREE_MATERIAL_MAP)) {
+    if (!BUILTIN_MATERIAL_MAP[key]) {
+      delete FREE_MATERIAL_MAP[key];
+    }
+  }
+  for (const item of customMaterialsRegistry) {
+    FREE_MATERIAL_MAP[item.id] = item;
+  }
+}
+
+export function getCustomMaterialsRegistry(): DitecMaterialEntry[] {
+  return customMaterialsRegistry;
+}
+
+export function getCombinedMaterials(customItems?: DitecMaterialEntry[]): DitecMaterialEntry[] {
+  const custom = customItems ?? customMaterialsRegistry;
+  return custom.length > 0 ? [...custom, ...FREE_MATERIALS_LIBRARY] : FREE_MATERIALS_LIBRARY;
+}
+
+export function getMaterialGroups(customItems?: DitecMaterialEntry[]): MaterialLibraryGroup[] {
+  const custom = customItems ?? customMaterialsRegistry;
+  return custom.length > 0
+    ? FREE_MATERIAL_GROUPS
+    : FREE_MATERIAL_GROUPS.filter((g) => g !== 'Materiales propios');
+}
+
+const BASE_ASSET_URL = import.meta.env.BASE_URL;
+
+export const MATERIAL_SOURCE_PDFS = {
+  ditec: `${BASE_ASSET_URL}assets/aistudio/materiales_planilla_ditec_38421e21.pdf`,
+  res1802: `${BASE_ASSET_URL}assets/aistudio/Condiciones-de-Calculos-Condensacion_Res.-Ex.-1802_b647e515.pdf`,
+  cieloOmega: `${BASE_ASSET_URL}assets/aistudio/cielo_omega_35-40_58439a12.pdf`,
+} as const;
+
+export interface MaterialSourceInfo {
+  label: string;
+  url?: string;
+}
+
+export function sanitizeSourceUrl(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export function getMaterialSourceInfo(mat: DitecMaterialEntry): MaterialSourceInfo {
+  if (mat.isCustom || mat.group === 'Materiales propios') {
+    return {
+      label: mat.source?.trim() || 'Material propio (ingresado por usuario)',
+      url: sanitizeSourceUrl(mat.sourceUrl),
+    };
+  }
+  if (mat.source) {
+    return {
+      label: mat.source,
+      url: sanitizeSourceUrl(mat.sourceUrl) ?? mat.sourceUrl,
+    };
+  }
+  if (mat.id === 'struct-steel-r40' || mat.id === 'struct-steel-r35') {
+    return {
+      label: 'Ficha técnica perfiles cielo omega 35R / 40R',
+      url: MATERIAL_SOURCE_PDFS.cieloOmega,
+    };
+  }
+  if (mat.id === 'struct-steel-stud') {
+    return {
+      label: 'ISO 10456 (λ acero = 50 W/mK) · Perfil C estándar',
+      url: MATERIAL_SOURCE_PDFS.res1802,
+    };
+  }
+  if (mat.id === 'struct-wood-stud') {
+    return {
+      label: 'Planilla DITEC (nov. 2025) · NCh 853.2021',
+      url: MATERIAL_SOURCE_PDFS.ditec,
+    };
+  }
+  if (mat.group === 'Cámara de aire (NCh 853 / NCh 1973)') {
+    return {
+      label: 'NCh 853 / NCh 1973 · Res. Ex. 1802 MINVU',
+      url: MATERIAL_SOURCE_PDFS.res1802,
+    };
+  }
+  if (mat.group === 'DITEC (nov. 2025)') {
+    return {
+      label: 'Planilla DITEC (nov. 2025)',
+      url: MATERIAL_SOURCE_PDFS.ditec,
+    };
+  }
+  if (mat.group === 'Biblioteca de usuario') {
+    if (mat.id === 'usr-quadro-40x25-pol-foil') {
+      return {
+        label: 'Res. Ex. 1802 §1.3 (exento condensación)',
+        url: MATERIAL_SOURCE_PDFS.res1802,
+      };
+    }
+    return {
+      label: 'Ficha técnica (planilla DITEC)',
+      url: MATERIAL_SOURCE_PDFS.ditec,
+    };
+  }
+  if (mat.group === 'ISO 10456 — Tabla 3') {
+    return {
+      label: 'ISO 10456 — Tabla 3 · Res. Ex. 1802 MINVU',
+      url: MATERIAL_SOURCE_PDFS.res1802,
+    };
+  }
+  if (mat.group === 'ISO 10456 — Tabla 5 (Sd)') {
+    return {
+      label: 'ISO 10456 — Tabla 5 · Res. Ex. 1802 MINVU',
+      url: MATERIAL_SOURCE_PDFS.res1802,
+    };
+  }
+  return { label: mat.group };
+}
 
 /**
  * Unventilated vertical air cavity thermal resistance [m²·K/W] for horizontal heat flow

@@ -5,8 +5,8 @@ import type {
   WallCategory,
 } from '../types/assembly';
 import {
-  FREE_MATERIALS_LIBRARY,
   applyMaterialToLayer,
+  getCombinedMaterials,
   type DitecMaterialEntry,
 } from '../data/ditecMaterials';
 
@@ -1092,7 +1092,7 @@ export function evaluateActiveDxfIssues(
     const ignored = materialId === IGNORE_LAYER_VALUE;
     const material = ignored
       ? null
-      : FREE_MATERIALS_LIBRARY.find((m) => m.id === materialId) ?? null;
+      : getCombinedMaterials().find((m) => m.id === materialId) ?? null;
 
     const polys = parsed.polygons.filter((p) => p.layer === layer.name && p.closed && !p.degenerate);
     let minCoord = 0;

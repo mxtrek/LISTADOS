@@ -50,15 +50,16 @@ import {
   type FreeLayerRef,
 } from '../data/catalogOptions';
 import {
-  FREE_MATERIALS_LIBRARY,
-  FREE_MATERIAL_GROUPS,
   FREE_MATERIAL_MAP,
   applyMaterialToLayer,
   formatSdM,
   getAirCavityResistance,
+  getCombinedMaterials,
   getDefaultMaterialForHatch,
   getLayerSdM,
+  getMaterialGroups,
   resolveLayerMaterial,
+  type DitecMaterialEntry,
 } from '../data/ditecMaterials';
 import {
   HEAT_FLOW_OPTIONS,
@@ -70,12 +71,15 @@ import {
 interface AssemblyFormProps {
   spec: AssemblySpec;
   onChange: (next: AssemblySpec) => void;
+  customMaterials?: DitecMaterialEntry[];
 }
 
 const MAX_BOARDS_PER_FACE = 3;
 const SPACING_OPTIONS = [20, 30, 40, 60];
 
-export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
+export function AssemblyForm({ spec, onChange, customMaterials }: AssemblyFormProps) {
+  const availableMaterials = getCombinedMaterials(customMaterials);
+  const availableMaterialGroups = getMaterialGroups(customMaterials);
   const [dragItem, setDragItem] = useState<FreeLayerRef | null>(null);
   const [hoverSlot, setHoverSlot] = useState<{ layerId: string; position: 'before' | 'after' } | null>(null);
   const [hoverCavity, setHoverCavity] = useState<({ cavityId: string } & CavityDropCheck) | null>(null);
@@ -1120,13 +1124,15 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                         onChange={(e) => handleSelectFreeLayerMaterial(layer.id, e.target.value)}
                         className="w-full min-w-0 text-[11px] font-medium text-slate-900 bg-white border border-slate-200 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                       >
-                        {FREE_MATERIAL_GROUPS.map((group) => (
+                        {availableMaterialGroups.map((group) => (
                           <optgroup key={group} label={group}>
-                            {FREE_MATERIALS_LIBRARY.filter((m) => m.group === group).map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.label}
-                              </option>
-                            ))}
+                            {availableMaterials
+                              .filter((m) => m.group === group)
+                              .map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.label}
+                                </option>
+                              ))}
                           </optgroup>
                         ))}
                       </select>
@@ -1506,13 +1512,13 @@ export function AssemblyForm({ spec, onChange }: AssemblyFormProps) {
                                         }
                                         className="w-full min-w-0 text-[10px] font-medium text-slate-800 bg-white border border-amber-200 rounded px-1 py-0.5"
                                       >
-                                        {FREE_MATERIALS_LIBRARY.filter((m) =>
-                                          isInsulationHatch(m.hatch)
-                                        ).map((m) => (
-                                          <option key={m.id} value={m.id}>
-                                            {m.label}
-                                          </option>
-                                        ))}
+                                        {availableMaterials
+                                          .filter((m) => isInsulationHatch(m.hatch))
+                                          .map((m) => (
+                                            <option key={m.id} value={m.id}>
+                                              {m.label}
+                                            </option>
+                                          ))}
                                       </select>
                                       <div className="grid grid-cols-3 gap-1 items-center">
                                         <label className="text-[9px] text-slate-500">

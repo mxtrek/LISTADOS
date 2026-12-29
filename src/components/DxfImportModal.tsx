@@ -17,8 +17,8 @@ import type {
   WallCategory,
 } from '../types/assembly';
 import {
-  FREE_MATERIAL_GROUPS,
-  FREE_MATERIALS_LIBRARY,
+  getCombinedMaterials,
+  getMaterialGroups,
 } from '../data/ditecMaterials';
 import {
   DXF_UNIT_OPTIONS,
@@ -843,15 +843,15 @@ export function DxfImportModal({
                           <option value={IGNORE_LAYER_VALUE}>
                             — Ignorar este layer (no importar) —
                           </option>
-                          {FREE_MATERIAL_GROUPS.map((group) => (
+                          {getMaterialGroups().map((group) => (
                             <optgroup key={group} label={group}>
-                              {FREE_MATERIALS_LIBRARY.filter(
-                                (m) => m.group === group
-                              ).map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.label}
-                                </option>
-                              ))}
+                              {getCombinedMaterials()
+                                .filter((m) => m.group === group)
+                                .map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label}
+                                  </option>
+                                ))}
                             </optgroup>
                           ))}
                         </select>
