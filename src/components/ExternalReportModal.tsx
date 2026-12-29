@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type {
   AssemblySpec,
+  BuildingElementPosition,
   DitecCondensationStatus,
   ExternalReportData,
 } from '../types/assembly';
@@ -34,10 +35,17 @@ import {
 import { autoCropThermalImage } from '../utils/thermalImageCrop';
 import { buildDefaultWallTitle } from './PrintTitleModal';
 import { computeHygrothermalAnalysis, resolveClimate } from '../data/hygrothermal';
+import {
+  BUILDING_POSITION_MAP,
+  BUILDING_POSITION_OPTIONS,
+  inferPositionFromSpec,
+  type ProjectMeta,
+} from '../utils/projectPositions';
 
 interface ExternalReportModalProps {
   spec: AssemblySpec;
   initialData: ExternalReportData | null;
+  existingProjects?: ProjectMeta[];
   onCancel: () => void;
   onApply: (data: ExternalReportData | null) => void;
   onApplyAndPrint: (data: ExternalReportData) => void;
@@ -55,6 +63,7 @@ const COND_OPTIONS: { value: DitecCondensationStatus; label: string }[] = [
 export function ExternalReportModal({
   spec,
   initialData,
+  existingProjects = [],
   onCancel,
   onApply,
   onApplyAndPrint,
@@ -100,7 +109,10 @@ export function ExternalReportModal({
   } | null>(null);
   const [showDitecRawText, setShowDitecRawText] = useState(false);
   const [thermCropNote, setThermCropNote] = useState<string | null>(null);
+  const [positionError, setPositionError] = useState<string | null>(null);
+  const positionSelectRef = useRef<HTMLSelectElement | null>(null);
   const ditecFileRef = useRef<File | null>(null);
+  const suggestedPosition = useMemo(() => inferPositionFromSpec(spec), [spec]);
 
   const internalResult = useMemo(
     () => computeHygrothermalAnalysis(spec, resolveClimate(spec)),
@@ -545,11 +557,41 @@ export function ExternalReportModal({
       : null;
 
   const hasAnyExternalEnabled = draft.therm.enabled || draft.ditec.enabled;
+  const hasProjectName = Boolean(draft.projectName?.trim());
+  const shouldPersistDraft = hasAnyExternalEnabled || hasProjectName;
 
   const buildCleanDraft = (): ExternalReportData => ({
     ...draft,
     title: draft.title.trim() || defaultTitle,
+    projectName: draft.projectName?.trim() || undefined,
+    elementPosition: hasProjectName ? draft.elementPosition : undefined,
+    projectFloors: hasProjectName ? draft.projectFloors : undefined,
+    projectCity: hasProjectName ? draft.projectCity : undefined,
+    projectUse: hasProjectName ? draft.projectUse : undefined,
   });
+
+  const validateProjectPosition = (): boolean => {
+    if (hasProjectName && !draft.elementPosition) {
+      setPositionError(
+        'Debes indicar la posición de la solución constructiva dentro del edificio cuando asignas un proyecto.'
+      );
+      positionSelectRef.current?.focus();
+      positionSelectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return false;
+    }
+    setPositionError(null);
+    return true;
+  };
+
+  const handleProjectNameChange = (value: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      projectName: value,
+    }));
+    if (!value.trim()) {
+      setPositionError(null);
+    }
+  };
 
   return (
     <div
@@ -612,11 +654,19 @@ export function ExternalReportModal({
                 </label>
                 <input
                   type="text"
+                  list="existing-projects-list"
                   value={draft.projectName ?? ''}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, projectName: e.target.value }))}
-                  placeholder="Ej: Vivienda Unifamiliar · M-01"
+                  onChange={(e) => handleProjectNameChange(e.target.value)}
+                  placeholder="Ej: Vivienda Unifamiliar · Casa Sur"
                   className="w-full text-xs text-slate-900 bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                 />
+                {existingProjects.length > 0 && (
+                  <datalist id="existing-projects-list">
+                    {existingProjects.map((p) => (
+                      <option key={p.name} value={p.name} />
+                    ))}
+                  </datalist>
+                )}
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
@@ -631,6 +681,67 @@ export function ExternalReportModal({
                 />
               </div>
             </div>
+
+            {hasProjectName && (
+              <div className="pt-2.5 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
+                  <label
+                    htmlFor="external-element-position"
+                    className="text-[11px] font-semibold text-slate-800"
+                  >
+                    Posición de la solución en el edificio{' '}
+                    <span className="text-red-600">*</span>
+                  </label>
+                  {draft.elementPosition !== suggestedPosition && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft((prev) => ({
+                          ...prev,
+                          elementPosition: suggestedPosition,
+                        }));
+                        setPositionError(null);
+                      }}
+                      className="text-[10.5px] font-medium text-blue-700 hover:underline cursor-pointer"
+                    >
+                      Sugerida: {BUILDING_POSITION_MAP[suggestedPosition].label}
+                    </button>
+                  )}
+                </div>
+                <select
+                  ref={positionSelectRef}
+                  id="external-element-position"
+                  value={draft.elementPosition ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value as BuildingElementPosition | '';
+                    setDraft((prev) => ({
+                      ...prev,
+                      elementPosition: val || undefined,
+                    }));
+                    if (val) setPositionError(null);
+                  }}
+                  className={`w-full text-xs font-medium text-slate-900 bg-white border rounded px-2.5 py-1.5 focus:outline-none focus:ring-2 ${
+                    positionError
+                      ? 'border-red-500 focus:ring-red-500/20 focus:border-red-500'
+                      : 'border-blue-300 focus:ring-blue-600/20 focus:border-blue-600'
+                  }`}
+                >
+                  <option value="">— Selecciona la posición en el proyecto —</option>
+                  {BUILDING_POSITION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                {positionError ? (
+                  <p className="text-[10.5px] font-medium text-red-700 mt-1">{positionError}</p>
+                ) : (
+                  <p className="text-[10.5px] text-slate-500 mt-1">
+                    La configuración de pisos, ciudad y destino se administra desde «Asignar a proyecto» o en «Guardados».
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Section 1: THERM Report & Thermal Image */}
@@ -1646,7 +1757,10 @@ export function ExternalReportModal({
             </button>
             <button
               type="button"
-              onClick={() => onApply(hasAnyExternalEnabled ? buildCleanDraft() : null)}
+              onClick={() => {
+                if (!validateProjectPosition()) return;
+                onApply(shouldPersistDraft ? buildCleanDraft() : null);
+              }}
               className="px-3 py-1.5 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-300 rounded hover:bg-blue-100 cursor-pointer"
             >
               Aplicar al detalle
@@ -1654,7 +1768,10 @@ export function ExternalReportModal({
             {onSaveFullReport && (
               <button
                 type="button"
-                onClick={() => onSaveFullReport(hasAnyExternalEnabled ? buildCleanDraft() : null)}
+                onClick={() => {
+                  if (!validateProjectPosition()) return;
+                  onSaveFullReport(shouldPersistDraft ? buildCleanDraft() : null);
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded hover:bg-emerald-100 cursor-pointer"
               >
                 <Bookmark className="w-3.5 h-3.5" />
@@ -1663,7 +1780,10 @@ export function ExternalReportModal({
             )}
             <button
               type="button"
-              onClick={() => onApplyAndPrint(buildCleanDraft())}
+              onClick={() => {
+                if (!validateProjectPosition()) return;
+                onApplyAndPrint(buildCleanDraft());
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded hover:bg-blue-800 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />

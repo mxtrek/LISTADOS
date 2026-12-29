@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bookmark, Flame, Layers, Thermometer, Volume2, X } from 'lucide-react';
+import { Bookmark, Building2, Flame, Layers, Thermometer, Volume2, X } from 'lucide-react';
 import type {
   AcousticSolution,
   AssemblySpec,
+  BuildingElementPosition,
   ExternalReportData,
   FireSolution,
   MatchResult,
@@ -25,18 +26,28 @@ import {
   resolveFreeModeOptions,
 } from '../data/hygrothermal';
 
+import {
+  BUILDING_POSITION_MAP,
+  BUILDING_POSITION_OPTIONS,
+  inferPositionFromSpec,
+  type ProjectMeta,
+} from '../utils/projectPositions';
+
 interface SaveDetailModalProps {
   spec: AssemblySpec;
   topFire?: MatchResult<FireSolution>;
   topAcoustic?: MatchResult<AcousticSolution>;
   externalReport?: ExternalReportData | null;
   printTitle?: string;
+  existingProjects?: ProjectMeta[];
   onCancel: () => void;
   onConfirm: (payload: {
     name: string;
     thermalU: number;
     thermalRt: number;
     sdTotalM: number | 'inf' | null;
+    projectName?: string;
+    elementPosition?: BuildingElementPosition;
   }) => void;
 }
 
@@ -59,6 +70,7 @@ export function SaveDetailModal({
   topAcoustic,
   externalReport = null,
   printTitle = '',
+  existingProjects = [],
   onCancel,
   onConfirm,
 }: SaveDetailModalProps) {
@@ -70,6 +82,11 @@ export function SaveDetailModal({
     printTitle.trim() ||
     (spec.mode === 'libres' ? buildDescriptiveNameFromFreeLayers(spec) : spec.name || '');
   const [name, setName] = useState(initialName);
+  const suggestedPosition = useMemo(() => inferPositionFromSpec(spec), [spec]);
+  const [projectName, setProjectName] = useState(externalReport?.projectName ?? '');
+  const [elementPosition, setElementPosition] = useState<BuildingElementPosition>(
+    externalReport?.elementPosition ?? suggestedPosition
+  );
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -116,6 +133,7 @@ export function SaveDetailModal({
   const finalSd = hygro ? hygro.sdTotalM : (thermal.sdTotalM ?? null);
 
   const trimmedName = name.trim();
+  const trimmedProjectName = projectName.trim();
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -125,6 +143,8 @@ export function SaveDetailModal({
       thermalU: finalU,
       thermalRt: finalRt,
       sdTotalM: finalSd,
+      projectName: trimmedProjectName || undefined,
+      elementPosition: trimmedProjectName ? elementPosition : undefined,
     });
   };
 
@@ -183,6 +203,72 @@ export function SaveDetailModal({
               placeholder="Ej: Tabique baño piso 2, Muro perimetral sur..."
               className="w-full text-sm font-medium text-slate-900 bg-white border border-slate-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-600"
             />
+          </div>
+
+          {/* Optional project assignment creating a folder in Guardados */}
+          <div className="border border-slate-200 rounded-md p-3 bg-slate-50/50 space-y-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+              <Building2 className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+              <span>Carpeta de proyecto (opcional)</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="save-detail-project"
+                  className="block text-[10.5px] font-medium text-slate-600 mb-0.5"
+                >
+                  Nombre del proyecto
+                </label>
+                <input
+                  id="save-detail-project"
+                  type="text"
+                  list="save-existing-projects-list"
+                  value={projectName}
+                  onChange={(e) => setProjectName(e.target.value)}
+                  placeholder="Ej: Casa Sur (crea carpeta en Guardados)"
+                  className="w-full text-xs text-slate-900 bg-white border border-slate-300 rounded px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                />
+                {existingProjects.length > 0 && (
+                  <datalist id="save-existing-projects-list">
+                    {existingProjects.map((p) => (
+                      <option key={p.name} value={p.name} />
+                    ))}
+                  </datalist>
+                )}
+              </div>
+              <div>
+                <div className="flex items-center justify-between gap-1 mb-0.5">
+                  <label
+                    htmlFor="save-detail-position"
+                    className="block text-[10.5px] font-medium text-slate-600"
+                  >
+                    Posición en el edificio
+                  </label>
+                  {trimmedProjectName && elementPosition !== suggestedPosition && (
+                    <button
+                      type="button"
+                      onClick={() => setElementPosition(suggestedPosition)}
+                      className="text-[10px] font-medium text-blue-700 hover:underline cursor-pointer"
+                    >
+                      Sugerida: {BUILDING_POSITION_MAP[suggestedPosition].shortLabel}
+                    </button>
+                  )}
+                </div>
+                <select
+                  id="save-detail-position"
+                  disabled={!trimmedProjectName}
+                  value={elementPosition}
+                  onChange={(e) => setElementPosition(e.target.value as BuildingElementPosition)}
+                  className="w-full text-xs font-medium text-slate-900 bg-white border border-slate-300 rounded px-2 py-1.5 disabled:opacity-50 disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                >
+                  {BUILDING_POSITION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
           </div>
 
           {/* Technical summary box */}

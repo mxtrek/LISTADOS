@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
+  Building2,
   Check,
   ChevronDown,
   ChevronRight,
@@ -62,6 +63,8 @@ interface SectionDiagramProps {
   onRequestPrint?: () => void;
   onRequestExternalReport?: () => void;
   hasExternalReport?: boolean;
+  onRequestAssignProject?: () => void;
+  assignedProjectName?: string | null;
   thermOverlay?: ThermReportData | null;
   onThermOverlayChange?: (patch: Partial<ThermReportData>) => void;
 }
@@ -116,6 +119,8 @@ export function SectionDiagram({
   onRequestPrint,
   onRequestExternalReport,
   hasExternalReport = false,
+  onRequestAssignProject,
+  assignedProjectName = null,
   thermOverlay = null,
   onThermOverlayChange,
 }: SectionDiagramProps) {
@@ -1657,6 +1662,28 @@ export function SectionDiagram({
               <span>Ficha con externos</span>
               {hasExternalReport && (
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
+              )}
+            </button>
+          )}
+          {onRequestAssignProject && (
+            <button
+              type="button"
+              onClick={onRequestAssignProject}
+              title={
+                assignedProjectName
+                  ? `Proyecto asignado: ${assignedProjectName}`
+                  : 'Asignar esta solución a un proyecto y configurar pisos, ciudad y destino'
+              }
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold border rounded whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                assignedProjectName
+                  ? 'text-emerald-900 bg-emerald-50 border-emerald-300 hover:bg-emerald-100'
+                  : 'text-slate-700 bg-white border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>Asignar a proyecto</span>
+              {assignedProjectName && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0" />
               )}
             </button>
           )}

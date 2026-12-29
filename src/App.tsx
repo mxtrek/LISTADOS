@@ -5,6 +5,7 @@ import {
   Bookmark,
   BookmarkCheck,
   BookOpen,
+  Building2,
   Database,
   FolderOpen,
   Layers,
@@ -19,6 +20,7 @@ import {
 import type {
   AcousticSolution,
   AssemblySpec,
+  BuildingElementPosition,
   ExternalReportData,
   FireSolution,
   SavedAssembly,
@@ -51,6 +53,7 @@ import {
 import { PrintCatalogSummary } from './components/PrintCatalogSummary';
 import { ShareDetailModal } from './components/ShareDetailModal';
 import { ExternalReportModal } from './components/ExternalReportModal';
+import { AssignProjectModal } from './components/AssignProjectModal';
 import { SolutionProposer } from './components/SolutionProposer';
 import { decodeSpecFromHash } from './utils/shareLink';
 import {
@@ -66,6 +69,15 @@ import {
   loadCustomMaterials,
   saveCustomMaterials,
 } from './utils/customMaterials';
+import { createDefaultExternalReport } from './utils/externalPdfParser';
+import {
+  BUILDING_POSITION_MAP,
+  loadProjectMetaMap,
+  normalizeProjectKey,
+  resolveProjectMeta,
+  saveProjectMetaMap,
+  type ProjectMeta,
+} from './utils/projectPositions';
 
 type AppView = 'configurador' | 'listados' | 'guardados' | 'normativas' | 'materiales';
 
@@ -174,7 +186,8 @@ function hasAnyExternalData(report: ExternalReportData | null): boolean {
       report.therm.imageDataUrl ||
       report.therm.uFactorImageDataUrl ||
       report.ditec.snippetImageDataUrl ||
-      report.ditec.previewImageDataUrl
+      report.ditec.previewImageDataUrl ||
+      report.projectName?.trim()
   );
 }
 
@@ -200,6 +213,9 @@ export default function App() {
     };
   });
   const [savedItems, setSavedItems] = useState<SavedAssembly[]>(loadInitialSaved);
+  const [projectMetaMap, setProjectMetaMap] = useState<Record<string, ProjectMeta>>(
+    loadProjectMetaMap
+  );
   const [customMaterials, setCustomMaterials] = useState<DitecMaterialEntry[]>(() => {
     const initial = loadCustomMaterials();
     syncCustomMaterials(initial);
@@ -216,6 +232,7 @@ export default function App() {
   const [printTitle, setPrintTitle] = useState('');
   const [externalReport, setExternalReport] = useState<ExternalReportData | null>(null);
   const [isExternalModalOpen, setIsExternalModalOpen] = useState(false);
+  const [isAssignProjectModalOpen, setIsAssignProjectModalOpen] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
   const [externalClearedNotice, setExternalClearedNotice] = useState(false);
@@ -271,12 +288,29 @@ export default function App() {
     }
 
     if (externalReport) {
-      const hadData = hasAnyExternalData(externalReport);
+      const hadThermOrDitec = Boolean(
+        externalReport.therm.enabled ||
+          externalReport.ditec.enabled ||
+          externalReport.therm.imageDataUrl ||
+          externalReport.therm.uFactorImageDataUrl ||
+          externalReport.ditec.snippetImageDataUrl ||
+          externalReport.ditec.previewImageDataUrl
+      );
       if (externalReport.title && printTitle === externalReport.title) {
         setPrintTitle('');
       }
-      setExternalReport(null);
-      if (hadData) {
+      if (externalReport.projectName?.trim()) {
+        const cleanShell = createDefaultExternalReport('');
+        cleanShell.projectName = externalReport.projectName.trim();
+        cleanShell.elementPosition = externalReport.elementPosition;
+        cleanShell.projectFloors = externalReport.projectFloors;
+        cleanShell.projectCity = externalReport.projectCity;
+        cleanShell.projectUse = externalReport.projectUse;
+        setExternalReport(cleanShell);
+      } else {
+        setExternalReport(null);
+      }
+      if (hadThermOrDitec) {
         setExternalClearedNotice(true);
       }
     }
@@ -418,8 +452,33 @@ export default function App() {
     document.title = defaultDocTitleRef.current;
   };
 
+  const syncProjectMetaFromReport = (report: ExternalReportData | null) => {
+    const pName = report?.projectName?.trim();
+    const key = normalizeProjectKey(pName);
+    if (!pName || !key) return;
+    if (!report?.projectFloors && !report?.projectCity?.trim() && !report?.projectUse?.trim()) {
+      return;
+    }
+    setProjectMetaMap((prev) => {
+      const existing = prev[key];
+      return {
+        ...prev,
+        [key]: {
+          name: existing?.name || pName,
+          floors:
+            report.projectFloors && report.projectFloors > 0
+              ? report.projectFloors
+              : existing?.floors,
+          city: report.projectCity?.trim() || existing?.city || '',
+          use: report.projectUse?.trim() || existing?.use || '',
+        },
+      };
+    });
+  };
+
   const handleApplyExternalReport = (next: ExternalReportData | null) => {
     setExternalReport(next);
+    syncProjectMetaFromReport(next);
     setExternalClearedNotice(false);
     if (next?.title) {
       setPrintTitle(next.title);
@@ -429,6 +488,7 @@ export default function App() {
 
   const handleApplyAndPrintExternalReport = (next: ExternalReportData) => {
     const cleanTitle = next.title.trim() || buildDefaultWallTitle(spec);
+    syncProjectMetaFromReport(next);
     flushSync(() => {
       setExternalReport({ ...next, title: cleanTitle });
       setExternalClearedNotice(false);
@@ -441,6 +501,7 @@ export default function App() {
 
   const handleSaveFromExternalModal = (next: ExternalReportData | null) => {
     const cloned = cloneExternalReport(next);
+    syncProjectMetaFromReport(cloned);
     flushSync(() => {
       setExternalReport(cloned);
       setExternalClearedNotice(false);
@@ -456,6 +517,95 @@ export default function App() {
     setExternalReport((prev) =>
       prev ? { ...prev, therm: { ...prev.therm, ...patch } } : prev
     );
+  };
+
+  const applyProjectAssignment = (payload: {
+    projectName: string;
+    elementPosition: BuildingElementPosition;
+    projectMeta: ProjectMeta;
+  }): ExternalReportData => {
+    const cleanName = payload.projectName.trim();
+    const key = normalizeProjectKey(cleanName);
+    if (key) {
+      setProjectMetaMap((prev) => ({
+        ...prev,
+        [key]: {
+          name: cleanName,
+          floors: payload.projectMeta.floors ?? 1,
+          city: payload.projectMeta.city?.trim() || '',
+          use: payload.projectMeta.use?.trim() || '',
+        },
+      }));
+      setSavedItems((prev) =>
+        prev.map((item) => {
+          if (normalizeProjectKey(item.externalReport?.projectName) !== key) return item;
+          if (!item.externalReport) return item;
+          return {
+            ...item,
+            externalReport: {
+              ...item.externalReport,
+              projectFloors: payload.projectMeta.floors,
+              projectCity: payload.projectMeta.city?.trim() || undefined,
+              projectUse: payload.projectMeta.use?.trim() || undefined,
+            },
+          };
+        })
+      );
+    }
+
+    const base =
+      cloneExternalReport(externalReport) ??
+      createDefaultExternalReport(printTitle.trim() || buildDefaultWallTitle(spec));
+
+    return {
+      ...base,
+      projectName: cleanName,
+      elementPosition: payload.elementPosition,
+      projectFloors: payload.projectMeta.floors,
+      projectCity: payload.projectMeta.city?.trim() || undefined,
+      projectUse: payload.projectMeta.use?.trim() || undefined,
+    };
+  };
+
+  const handleApplyAssignProject = (payload: {
+    projectName: string;
+    elementPosition: BuildingElementPosition;
+    projectMeta: ProjectMeta;
+  }) => {
+    const nextReport = applyProjectAssignment(payload);
+    setExternalReport(nextReport);
+    setExternalClearedNotice(false);
+    setIsAssignProjectModalOpen(false);
+  };
+
+  const handleApplyAndSaveAssignProject = (payload: {
+    projectName: string;
+    elementPosition: BuildingElementPosition;
+    projectMeta: ProjectMeta;
+  }) => {
+    const nextReport = applyProjectAssignment(payload);
+    flushSync(() => {
+      setExternalReport(nextReport);
+      setExternalClearedNotice(false);
+      setIsAssignProjectModalOpen(false);
+      setIsSaveModalOpen(true);
+    });
+  };
+
+  const handleUnassignProject = () => {
+    setExternalReport((prev) => {
+      if (!prev) return null;
+      const next: ExternalReportData = {
+        ...prev,
+        projectName: undefined,
+        elementPosition: undefined,
+        projectFloors: undefined,
+        projectCity: undefined,
+        projectUse: undefined,
+      };
+      return hasAnyExternalData(next) ? next : null;
+    });
+    setIsAssignProjectModalOpen(false);
   };
 
   const hasActiveExternalReport = Boolean(
@@ -575,6 +725,8 @@ export default function App() {
     thermalU: number;
     thermalRt: number;
     sdTotalM: number | 'inf' | null;
+    projectName?: string;
+    elementPosition?: BuildingElementPosition;
   }) => {
     const topFire = fireResults[0];
     const topAcoustic = acousticResults[0];
@@ -587,6 +739,51 @@ export default function App() {
       faceBBoards: spec.faceBBoards.map((b) => ({ ...b })),
       freeLayers: spec.freeLayers?.map((l) => cloneFreeLayer(l)),
     };
+
+    const cleanProjectName = payload.projectName?.trim() || '';
+    const projectKey = normalizeProjectKey(cleanProjectName);
+    const existingMeta = projectKey ? projectMetaMap[projectKey] : undefined;
+
+    let mergedExternal = cloneExternalReport(externalReport);
+    if (cleanProjectName) {
+      if (!mergedExternal) {
+        mergedExternal = createDefaultExternalReport(payload.name);
+      }
+      mergedExternal.title = payload.name;
+      mergedExternal.projectName = cleanProjectName;
+      mergedExternal.elementPosition = payload.elementPosition;
+      if (existingMeta) {
+        if (existingMeta.floors) mergedExternal.projectFloors = existingMeta.floors;
+        if (existingMeta.city) mergedExternal.projectCity = existingMeta.city;
+        if (existingMeta.use) mergedExternal.projectUse = existingMeta.use;
+      }
+      if (projectKey && !existingMeta) {
+        setProjectMetaMap((prev) => {
+          if (prev[projectKey]) return prev;
+          return {
+            ...prev,
+            [projectKey]: {
+              name: cleanProjectName,
+              floors: mergedExternal?.projectFloors ?? 1,
+              city: mergedExternal?.projectCity ?? '',
+              use: mergedExternal?.projectUse ?? '',
+            },
+          };
+        });
+      }
+    } else if (mergedExternal) {
+      mergedExternal.projectName = undefined;
+      mergedExternal.elementPosition = undefined;
+      mergedExternal.projectFloors = undefined;
+      mergedExternal.projectCity = undefined;
+      mergedExternal.projectUse = undefined;
+      if (hasActiveExternalReport) {
+        mergedExternal.title = payload.name;
+      } else if (!hasAnyExternalData(mergedExternal)) {
+        mergedExternal = null;
+      }
+    }
+
     const isFree = spec.mode === 'libres';
     const entry: SavedAssembly = {
       spec: updatedSpec,
@@ -606,19 +803,13 @@ export default function App() {
       thermalU: payload.thermalU,
       thermalRt: payload.thermalRt,
       sdTotalM: payload.sdTotalM,
-      printTitle: printTitle.trim() || externalReport?.title?.trim() || payload.name,
-      externalReport: cloneExternalReport(
-        hasActiveExternalReport && externalReport
-          ? { ...externalReport, title: payload.name }
-          : externalReport
-      ),
+      printTitle: printTitle.trim() || mergedExternal?.title?.trim() || payload.name,
+      externalReport: cloneExternalReport(mergedExternal),
     };
 
     setSpec((prev) => ({ ...prev, name: payload.name }));
     setPrintTitle(payload.name);
-    if (hasActiveExternalReport && externalReport) {
-      setExternalReport((prev) => (prev ? { ...prev, title: payload.name } : prev));
-    }
+    setExternalReport(cloneExternalReport(mergedExternal));
     setSavedItems((prev) => [entry, ...prev]);
     setIsSaveModalOpen(false);
     setJustSaved(true);
@@ -778,7 +969,86 @@ export default function App() {
 
   const handleImportSaved = (imported: SavedAssembly[]) => {
     setSavedItems((prev) => [...imported, ...prev]);
+    for (const item of imported) {
+      syncProjectMetaFromReport(item.externalReport ?? null);
+    }
   };
+
+  useEffect(() => {
+    saveProjectMetaMap(projectMetaMap);
+  }, [projectMetaMap]);
+
+  const handleUpdateProjectMeta = (projectKey: string, meta: ProjectMeta) => {
+    setProjectMetaMap((prev) => ({
+      ...prev,
+      [projectKey]: meta,
+    }));
+    setSavedItems((prev) =>
+      prev.map((item) => {
+        if (normalizeProjectKey(item.externalReport?.projectName) !== projectKey) return item;
+        if (!item.externalReport) return item;
+        return {
+          ...item,
+          externalReport: {
+            ...item.externalReport,
+            projectFloors: meta.floors,
+            projectCity: meta.city || undefined,
+            projectUse: meta.use || undefined,
+          },
+        };
+      })
+    );
+  };
+
+  const handleUpdateEntryPosition = (entryId: string, position: BuildingElementPosition) => {
+    setSavedItems((prev) =>
+      prev.map((item) => {
+        if (item.spec.id !== entryId) return item;
+        const baseReport: ExternalReportData = item.externalReport ?? {
+          title: item.printTitle || item.spec.name,
+          therm: {
+            enabled: false,
+            overlayMode: 'split_v',
+            splitPct: 50,
+            opacityPct: 72,
+            scale: 1,
+            scaleX: 1,
+            scaleY: 1,
+            offsetX: 0,
+            offsetY: 0,
+          },
+          ditec: {
+            enabled: false,
+            includeAttachment: false,
+            surfaceStatus: 'auto',
+            interstitialStatus: 'auto',
+          },
+        };
+        return {
+          ...item,
+          externalReport: {
+            ...baseReport,
+            elementPosition: position,
+          },
+        };
+      })
+    );
+  };
+
+  const existingProjectsList = useMemo<ProjectMeta[]>(() => {
+    const map = new Map<string, { displayName: string; entries: SavedAssembly[] }>();
+    for (const item of savedItems) {
+      const pName = item.externalReport?.projectName?.trim();
+      const key = normalizeProjectKey(pName);
+      if (!key || !pName) continue;
+      const g = map.get(key);
+      if (g) g.entries.push(item);
+      else map.set(key, { displayName: pName, entries: [item] });
+    }
+    return Array.from(map.values())
+      .map((g) => resolveProjectMeta(g.displayName, g.entries, projectMetaMap))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  }, [savedItems, projectMetaMap]);
 
   useEffect(() => {
     syncCustomMaterials(customMaterials);
@@ -1277,6 +1547,47 @@ export default function App() {
                 </div>
               )}
 
+              {externalReport?.projectName?.trim() && (
+                <div className="no-print flex flex-wrap items-center justify-between gap-2 bg-emerald-50/75 border border-emerald-200 rounded-md px-3.5 py-2 text-[11px] text-emerald-950">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                    <Building2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span className="font-semibold">Proyecto asignado:</span>
+                    <span className="font-semibold text-slate-900 truncate">
+                      {externalReport.projectName.trim()}
+                    </span>
+                    {externalReport.elementPosition &&
+                      BUILDING_POSITION_MAP[externalReport.elementPosition] && (
+                        <span
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                            BUILDING_POSITION_MAP[externalReport.elementPosition].bgClass
+                          } ${BUILDING_POSITION_MAP[externalReport.elementPosition].textClass} ${
+                            BUILDING_POSITION_MAP[externalReport.elementPosition].borderClass
+                          }`}
+                        >
+                          {BUILDING_POSITION_MAP[externalReport.elementPosition].shortLabel}
+                        </span>
+                      )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsAssignProjectModalOpen(true)}
+                      className="text-[11px] font-semibold text-emerald-800 hover:underline cursor-pointer"
+                    >
+                      Editar proyecto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleUnassignProject}
+                      aria-label="Quitar proyecto asignado"
+                      className="p-0.5 text-emerald-600 hover:text-emerald-900 rounded cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {!hasActiveExternalReport && externalClearedNotice && (
                 <div className="no-print flex items-center justify-between gap-2 bg-amber-50/80 border border-amber-200 rounded-md px-3.5 py-2 text-[11px] text-amber-900">
                   <span>
@@ -1300,6 +1611,8 @@ export default function App() {
                 onRequestPrint={handleOpenPrintModal}
                 onRequestExternalReport={() => setIsExternalModalOpen(true)}
                 hasExternalReport={hasActiveExternalReport}
+                onRequestAssignProject={() => setIsAssignProjectModalOpen(true)}
+                assignedProjectName={externalReport?.projectName?.trim() || null}
                 thermOverlay={externalReport?.therm ?? null}
                 onThermOverlayChange={handleThermOverlayChange}
                 onFreeLayersChange={(nextLayers) =>
@@ -1554,6 +1867,9 @@ export default function App() {
         {view === 'guardados' && (
           <SavedAssemblies
             items={savedItems}
+            projectMetaMap={projectMetaMap}
+            onUpdateProjectMeta={handleUpdateProjectMeta}
+            onUpdateEntryPosition={handleUpdateEntryPosition}
             onLoad={handleLoadSaved}
             onShare={(saved) => setShareSpec(saved)}
             onDuplicate={handleDuplicateSaved}
@@ -1582,6 +1898,7 @@ export default function App() {
           topAcoustic={acousticResults[0]}
           externalReport={externalReport}
           printTitle={printTitle}
+          existingProjects={existingProjectsList}
           onCancel={() => setIsSaveModalOpen(false)}
           onConfirm={handleConfirmSave}
         />
@@ -1624,10 +1941,24 @@ export default function App() {
         <ExternalReportModal
           spec={spec}
           initialData={externalReport}
+          existingProjects={existingProjectsList}
           onCancel={() => setIsExternalModalOpen(false)}
           onApply={handleApplyExternalReport}
           onApplyAndPrint={handleApplyAndPrintExternalReport}
           onSaveFullReport={handleSaveFromExternalModal}
+        />
+      )}
+
+      {isAssignProjectModalOpen && (
+        <AssignProjectModal
+          spec={spec}
+          initialProjectName={externalReport?.projectName ?? ''}
+          initialPosition={externalReport?.elementPosition}
+          existingProjects={existingProjectsList}
+          onCancel={() => setIsAssignProjectModalOpen(false)}
+          onUnassign={handleUnassignProject}
+          onApply={handleApplyAssignProject}
+          onApplyAndSave={handleApplyAndSaveAssignProject}
         />
       )}
     </div>

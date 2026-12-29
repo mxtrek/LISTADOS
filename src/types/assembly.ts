@@ -330,11 +330,25 @@ export interface DitecReportData {
   notes?: string;
 }
 
+export type BuildingElementPosition =
+  | 'techumbre'
+  | 'cielo'
+  | 'muro_perimetral'
+  | 'muro_medianero'
+  | 'muro_cortafuego'
+  | 'muro_interior'
+  | 'entrepiso'
+  | 'piso_ventilado'
+  | 'otro';
+
 export interface ExternalReportData {
   title: string;
   projectName?: string;
+  elementPosition?: BuildingElementPosition;
+  projectFloors?: number;
+  projectCity?: string;
+  projectUse?: string;
   authorNote?: string;
   therm: ThermReportData;
   ditec: DitecReportData;
 }
-
