@@ -922,7 +922,7 @@ export default function App() {
               ref={leftPaneRef}
               className={`lg:h-full lg:overflow-y-auto lg:overscroll-contain lg:py-5 lg:pr-1.5 pane-scroll space-y-3 no-print transition-opacity ${
                 isPrintPreview ? 'hidden' : ''
-              } ${showStartOverlay ? 'order-2 lg:order-1 opacity-60 pointer-events-none select-none' : ''}`}
+              } ${showStartOverlay ? 'hidden lg:block lg:order-1 opacity-60 pointer-events-none select-none' : ''}`}
             >
               {sharedBannerName && (
                 <div className="flex items-start justify-between gap-2 bg-blue-50 border border-blue-200 text-blue-900 rounded-md px-3 py-2 text-[11px] leading-snug">
@@ -1032,10 +1032,10 @@ export default function App() {
                     }`
               }
             >
-              {/* Initial start overlay shown over a blurred detail preview */}
+              {/* Initial start overlay shown over a blurred detail preview on desktop, and directly at top on mobile */}
               {showStartOverlay && !isPrintPreview && (
-                <div className="no-print absolute inset-0 z-20 flex items-center justify-center p-4 lg:p-6 bg-white/45 backdrop-blur-[2px] rounded-md">
-                  <div className="w-full max-w-2xl bg-white/95 border border-slate-200 shadow-xl rounded-xl p-6 sm:p-7 text-center space-y-5">
+                <div className="no-print relative lg:absolute lg:inset-0 z-20 flex items-start lg:items-center justify-center p-0 sm:p-2 lg:p-6 bg-transparent lg:bg-white/45 lg:backdrop-blur-[2px] rounded-md">
+                  <div className="w-full max-w-2xl bg-white lg:bg-white/95 border border-slate-200 shadow-sm lg:shadow-xl rounded-xl p-4 sm:p-7 text-center space-y-4 sm:space-y-5">
                     <div className="space-y-1.5">
                       <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-blue-700">
                         Soluciones Constructivas
@@ -1048,11 +1048,11 @@ export default function App() {
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 text-left">
                       <button
                         type="button"
                         onClick={handleStartDesigner}
-                        className="group flex flex-col gap-2.5 p-4 rounded-lg border border-slate-200 bg-white hover:border-blue-600 hover:bg-blue-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                        className="group flex flex-col gap-2 p-3.5 sm:p-4 rounded-lg border border-slate-200 bg-white hover:border-blue-600 hover:bg-blue-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
                       >
                         <div className="w-9 h-9 rounded-lg bg-slate-900 text-white group-hover:bg-blue-700 flex items-center justify-center transition-colors">
                           <SlidersHorizontal className="w-4 h-4" />
@@ -1070,7 +1070,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleStartProposer}
-                        className="group flex flex-col gap-2.5 p-4 rounded-lg border border-blue-200 bg-blue-50/40 hover:border-blue-700 hover:bg-blue-50 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                        className="group flex flex-col gap-2 p-3.5 sm:p-4 rounded-lg border border-blue-200 bg-blue-50/40 hover:border-blue-700 hover:bg-blue-50 transition-all cursor-pointer shadow-xs hover:shadow-md"
                       >
                         <div className="w-9 h-9 rounded-lg bg-blue-700 text-white group-hover:bg-blue-800 flex items-center justify-center transition-colors">
                           <Lightbulb className="w-4 h-4" />
@@ -1088,7 +1088,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleStartFreeLayers}
-                        className="group flex flex-col gap-2.5 p-4 rounded-lg border border-slate-200 bg-white hover:border-emerald-600 hover:bg-emerald-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                        className="group flex flex-col gap-2 p-3.5 sm:p-4 rounded-lg border border-slate-200 bg-white hover:border-emerald-600 hover:bg-emerald-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
                       >
                         <div className="w-9 h-9 rounded-lg bg-emerald-700 text-white group-hover:bg-emerald-800 flex items-center justify-center transition-colors">
                           <Layers className="w-4 h-4" />
@@ -1106,7 +1106,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleStartSaved}
-                        className="group flex flex-col gap-2.5 p-4 rounded-lg border border-slate-200 bg-white hover:border-amber-600 hover:bg-amber-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                        className="group flex flex-col gap-2 p-3.5 sm:p-4 rounded-lg border border-slate-200 bg-white hover:border-amber-600 hover:bg-amber-50/40 transition-all cursor-pointer shadow-xs hover:shadow-md"
                       >
                         <div className="w-9 h-9 rounded-lg bg-amber-600 text-white group-hover:bg-amber-700 flex items-center justify-center transition-colors">
                           <FolderOpen className="w-4 h-4" />
@@ -1130,7 +1130,7 @@ export default function App() {
               <div
                 className={
                   showStartOverlay && !isPrintPreview
-                    ? 'space-y-4 blur-[6px] opacity-65 pointer-events-none select-none scale-[1.01] transition-all print:blur-0 print:opacity-100 print:scale-100'
+                    ? 'hidden lg:block space-y-4 blur-[6px] opacity-65 pointer-events-none select-none scale-[1.01] transition-all print:block print:blur-0 print:opacity-100 print:scale-100'
                     : isPrintPreview
                     ? 'flex flex-col gap-3 flex-1 print:block print:gap-0'
                     : 'space-y-4 print:space-y-0'
