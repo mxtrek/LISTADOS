@@ -987,7 +987,7 @@ export function HygrothermalPanel({
               </span>
               <span className="text-slate-400">·</span>
               <span>
-                Clasificación automática: <strong>{ppda.elementLabel}</strong>
+                Clasificación: <strong>{ppda.elementLabel}</strong>
                 <span className="text-slate-600"> ({ppda.elementReason})</span>
               </span>
               <span className="text-slate-400">·</span>

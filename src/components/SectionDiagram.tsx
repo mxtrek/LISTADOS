@@ -1299,6 +1299,51 @@ export function SectionDiagram({
     -thermCenterX
   ).toFixed(2)} ${(-thermCenterY).toFixed(2)})`;
 
+  // Architectural zig-zag break geometry for the HATCH / THERM separation line (matches top/bottom wall breaks)
+  const thermSplitVHalfW = Math.min(breakHalfW, Math.max(4, thermBaseW * 0.2));
+  const thermSplitVMidX =
+    thermBaseW > thermSplitVHalfW * 2 + 4
+      ? Math.max(
+          thermBaseX + thermSplitVHalfW + 2,
+          Math.min(thermBaseEndX - thermSplitVHalfW - 2, breakMidX)
+        )
+      : thermCenterX;
+  const thermSplitVBreakPts = [
+    [thermBaseX - 8, thermSplitY],
+    [thermSplitVMidX - thermSplitVHalfW, thermSplitY],
+    [thermSplitVMidX - thermSplitVHalfW * 0.42, thermSplitY - breakPeakH],
+    [thermSplitVMidX + thermSplitVHalfW * 0.42, thermSplitY + breakPeakH],
+    [thermSplitVMidX + thermSplitVHalfW, thermSplitY],
+    [thermBaseEndX + (thermFitCalcOnly ? 2 : 8), thermSplitY],
+  ];
+  const thermSplitVClipPts = [
+    [thermBaseX, thermSplitY],
+    ...thermSplitVBreakPts.slice(1, -1),
+    [thermBaseEndX, thermSplitY],
+    [thermBaseEndX, coreY + coreH + 4],
+    [thermBaseX, coreY + coreH + 4],
+  ];
+
+  const thermSplitHHalf = Math.min(breakHalfW, Math.max(6, wallHeight * 0.2));
+  const thermSplitHMidY = (wallTopY + wallBottomY) / 2;
+  const thermSplitHBreakPts = [
+    [thermSplitX, wallTopY - 8],
+    [thermSplitX, thermSplitHMidY - thermSplitHHalf],
+    [thermSplitX - breakPeakH, thermSplitHMidY - thermSplitHHalf * 0.42],
+    [thermSplitX + breakPeakH, thermSplitHMidY + thermSplitHHalf * 0.42],
+    [thermSplitX, thermSplitHMidY + thermSplitHHalf],
+    [thermSplitX, wallBottomY + 8],
+  ];
+  const thermSplitHClipPts = [
+    [thermSplitX, coreY - 4],
+    [thermSplitX, wallTopY - 2],
+    ...thermSplitHBreakPts.slice(1, -1),
+    [thermSplitX, wallBottomY + 2],
+    [thermSplitX, coreY + coreH + 4],
+    [Math.max(thermSplitX, thermBaseEndX), coreY + coreH + 4],
+    [Math.max(thermSplitX, thermBaseEndX), coreY - 4],
+  ];
+
   const renderThermOverlayInWall = () => {
     if (!hasThermImage || !thermOverlay?.imageDataUrl) return null;
     return (
@@ -1338,23 +1383,23 @@ export function SectionDiagram({
       <g pointerEvents="none">
         {thermMode === 'split_v' && (
           <>
-            <line
-              x1={thermBaseX - 8}
-              y1={thermSplitY}
-              x2={thermBaseEndX + (thermFitCalcOnly ? 2 : 8)}
-              y2={thermSplitY}
+            <polyline
+              points={formatPts(thermSplitVBreakPts)}
+              fill="none"
               stroke="#ffffff"
-              strokeWidth={2.4}
-              strokeOpacity={0.9}
+              strokeWidth={2.6}
+              strokeOpacity={0.92}
+              strokeLinejoin="round"
+              strokeLinecap="round"
             />
-            <line
-              x1={thermBaseX - 8}
-              y1={thermSplitY}
-              x2={thermBaseEndX + (thermFitCalcOnly ? 2 : 8)}
-              y2={thermSplitY}
+            <polyline
+              points={formatPts(thermSplitVBreakPts)}
+              fill="none"
               stroke="#0f172a"
               strokeWidth={1.15}
               strokeDasharray="4 2.5"
+              strokeLinejoin="round"
+              strokeLinecap="round"
             />
             <rect
               x={endX + 11}
@@ -1402,23 +1447,23 @@ export function SectionDiagram({
         )}
         {thermMode === 'split_h' && (
           <>
-            <line
-              x1={thermSplitX}
-              y1={wallTopY - 8}
-              x2={thermSplitX}
-              y2={wallBottomY + 8}
+            <polyline
+              points={formatPts(thermSplitHBreakPts)}
+              fill="none"
               stroke="#ffffff"
-              strokeWidth={2.4}
-              strokeOpacity={0.9}
+              strokeWidth={2.6}
+              strokeOpacity={0.92}
+              strokeLinejoin="round"
+              strokeLinecap="round"
             />
-            <line
-              x1={thermSplitX}
-              y1={wallTopY - 8}
-              x2={thermSplitX}
-              y2={wallBottomY + 8}
+            <polyline
+              points={formatPts(thermSplitHBreakPts)}
+              fill="none"
               stroke="#0f172a"
               strokeWidth={1.15}
               strokeDasharray="4 2.5"
+              strokeLinejoin="round"
+              strokeLinecap="round"
             />
             <text
               x={thermSplitX - 4}
@@ -2171,19 +2216,9 @@ export function SectionDiagram({
             </clipPath>
             <clipPath id="therm-region-clip">
               {thermMode === 'split_v' ? (
-                <rect
-                  x={thermBaseX}
-                  y={thermSplitY}
-                  width={thermBaseW}
-                  height={Math.max(0, coreY + coreH + 4 - thermSplitY)}
-                />
+                <polygon points={formatPts(thermSplitVClipPts)} />
               ) : thermMode === 'split_h' ? (
-                <rect
-                  x={thermSplitX}
-                  y={coreY - 4}
-                  width={Math.max(0, thermBaseEndX - thermSplitX)}
-                  height={coreH + 8}
-                />
+                <polygon points={formatPts(thermSplitHClipPts)} />
               ) : (
                 <rect
                   x={thermBaseX}
