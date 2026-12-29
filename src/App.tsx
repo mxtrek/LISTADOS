@@ -1140,7 +1140,14 @@ export default function App() {
           {/* Left: Brand */}
           <button
             type="button"
-            onClick={() => setView('configurador')}
+            onClick={() => {
+              setIsPrintPreview(false);
+              setPrintBlockedNotice(false);
+              setView('configurador');
+              setShowStartOverlay(true);
+              scrollPanesToTop();
+            }}
+            title="Volver a la portada"
             className="flex items-center gap-2 shrink-0 cursor-pointer"
           >
             <img
@@ -1490,7 +1497,7 @@ export default function App() {
                             Revisar requisitos
                           </div>
                           <div className="text-[11px] text-slate-600 leading-snug">
-                            Determina la clasificación (a, b, c o d) y la resistencia al fuego requerida por elemento según destino, pisos y superficie (OGUC Art. 4.3.3 y 4.3.4).
+                            Consulta exigencias de fuego, acústica y acondicionamiento térmico OGUC (y PPDA Aysén) según destino, ciudad, pisos y superficie.
                           </div>
                         </div>
                       </button>

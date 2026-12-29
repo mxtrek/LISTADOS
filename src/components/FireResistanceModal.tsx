@@ -1,14 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   ArrowRight,
+  Bookmark,
+  BookmarkCheck,
   Check,
-  Clock,
+  ChevronDown,
+  Download,
   ExternalLink,
   Flame,
+  FolderOpen,
   Info,
+  MapPin,
+  Printer,
+  Search,
   ShieldAlert,
   Thermometer,
+  Trash2,
+  Upload,
   Volume2,
   X,
 } from 'lucide-react';
@@ -22,8 +32,27 @@ import {
   type FireBuildingType,
   type FireDestinoDef,
 } from '../data/ogucFireTables';
-import { OGUC_ACOUSTIC_PDF_PATH } from '../data/ogucAcousticRules';
+import {
+  HOUSING_ACOUSTIC_CASES,
+  OGUC_ACOUSTIC_PDF_PATH,
+  type HousingAcousticCase,
+} from '../data/ogucAcousticRules';
+import {
+  PPDA_AYSEN_REQUIREMENT,
+  RES_1802_CITIES,
+  RES_1802_CITY_MAP,
+  type ClimateCityPreset,
+} from '../data/res1802Cities';
+import { evaluateThermalRequirements } from '../data/ogucThermalRules';
+import {
+  downloadRequirementSheetJson,
+  loadSavedRequirementSheets,
+  persistSavedRequirementSheets,
+  type SavedRequirementSheet,
+} from '../data/savedRequirementsSheets';
 import { AcousticRequirementsPanel } from './AcousticRequirementsPanel';
+import { ThermalRequirementsPanel } from './ThermalRequirementsPanel';
+import { RequirementsPrintSheet } from './RequirementsPrintSheet';
 
 export interface FireSelectionPayload {
   fireMinutes: number;
@@ -224,12 +253,33 @@ function useOgucFireCalculation() {
     [elementResults]
   );
 
+  const restoreSnapshot = (snap: {
+    destinoId: string;
+    floors: number;
+    paramInput: string;
+    manualBracketIdx: number;
+    hasFuelStudy: boolean;
+    mediaInput: string;
+    puntualInput: string;
+    applyArt435N14: boolean;
+  }) => {
+    setDestinoId(snap.destinoId);
+    setFloors(Math.max(1, Math.min(60, Math.round(snap.floors) || 1)));
+    setParamInput(snap.paramInput ?? '');
+    setManualBracketIdx(snap.manualBracketIdx ?? 0);
+    setHasFuelStudy(snap.hasFuelStudy ?? true);
+    setMediaInput(snap.mediaInput ?? '');
+    setPuntualInput(snap.puntualInput ?? '');
+    setApplyArt435N14(Boolean(snap.applyArt435N14));
+  };
+
   return {
     destinoId,
     destino,
     floors,
     paramInput,
     setParamInput,
+    manualBracketIdx,
     setManualBracketIdx,
     hasFuelStudy,
     setHasFuelStudy,
@@ -242,6 +292,7 @@ function useOgucFireCalculation() {
     pdfPageForTable,
     handleSelectDestino,
     handleFloorChange,
+    restoreSnapshot,
     activeBracketIdx,
     activeRow,
     floorColIdx,
@@ -250,6 +301,7 @@ function useOgucFireCalculation() {
     canApplyArt435N14,
     isArt435N14Active,
     floorHeaders,
+    elementResults,
     elementGroups,
     typeStyle: TYPE_STYLES[buildingType],
   };
@@ -307,7 +359,15 @@ function DestinoField({ calc, idPrefix }: { calc: FireCalcState; idPrefix: strin
   );
 }
 
-function FloorsField({ calc, idPrefix }: { calc: FireCalcState; idPrefix: string }) {
+function FloorsField({
+  calc,
+  idPrefix,
+  stepNumber = 2,
+}: {
+  calc: FireCalcState;
+  idPrefix: string;
+  stepNumber?: number;
+}) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
@@ -315,7 +375,7 @@ function FloorsField({ calc, idPrefix }: { calc: FireCalcState; idPrefix: string
           htmlFor={`${idPrefix}-floors`}
           className="text-xs font-semibold text-slate-900"
         >
-          2. Número de pisos
+          {stepNumber}. Número de pisos
         </label>
         <span className="text-[11px] font-mono text-slate-600">
           Columna:{' '}
@@ -379,14 +439,22 @@ function FloorsField({ calc, idPrefix }: { calc: FireCalcState; idPrefix: string
   );
 }
 
-function ParameterField({ calc, idPrefix }: { calc: FireCalcState; idPrefix: string }) {
+function ParameterField({
+  calc,
+  idPrefix,
+  stepNumber = 3,
+}: {
+  calc: FireCalcState;
+  idPrefix: string;
+  stepNumber?: number;
+}) {
   const { destino } = calc;
   return (
     <div className="space-y-2">
       {destino.table === 'tabla1' && !destino.requiresParameter && (
         <div className="space-y-2">
           <div className="text-xs font-semibold text-slate-900">
-            3. Superficie edificada
+            {stepNumber}. Superficie edificada
           </div>
           <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-3 py-2">
             En Tabla 1, <strong className="text-slate-800">{destino.name}</strong> clasifica para <strong>cualquier superficie</strong> según el número de pisos.
@@ -400,7 +468,7 @@ function ParameterField({ calc, idPrefix }: { calc: FireCalcState; idPrefix: str
             htmlFor={`${idPrefix}-area`}
             className="block text-xs font-semibold text-slate-900"
           >
-            3. Superficie edificada (m²)
+            {stepNumber}. Superficie edificada (m²)
           </label>
           <input
             id={`${idPrefix}-area`}
@@ -446,7 +514,7 @@ function ParameterField({ calc, idPrefix }: { calc: FireCalcState; idPrefix: str
             htmlFor={`${idPrefix}-occupants`}
             className="block text-xs font-semibold text-slate-900"
           >
-            3. Máximo de ocupantes (Tabla 2)
+            {stepNumber}. Máximo de ocupantes (Tabla 2)
           </label>
           <input
             id={`${idPrefix}-occupants`}
@@ -489,7 +557,7 @@ function ParameterField({ calc, idPrefix }: { calc: FireCalcState; idPrefix: str
       {destino.table === 'tabla3' && (
         <div className="space-y-2">
           <div className="text-xs font-semibold text-slate-900">
-            3. Densidad de carga combustible (Tabla 3)
+            {stepNumber}. Densidad de carga combustible (Tabla 3)
           </div>
           <label className="flex items-start gap-2 text-[11.5px] text-slate-800 bg-slate-50 border border-slate-200 rounded p-2 cursor-pointer">
             <input
@@ -897,6 +965,183 @@ export function FireResistanceModal({
   );
 }
 
+const DEFAULT_CITY_ID =
+  RES_1802_CITY_MAP['d_santiago']?.id ?? RES_1802_CITIES[0]?.id ?? 'd_santiago';
+
+const normalizeSearch = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+function CitySelectorField({
+  selectedCity,
+  onSelectCity,
+}: {
+  selectedCity: ClimateCityPreset;
+  onSelectCity: (cityId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    inputRef.current?.focus();
+    const handleOutside = (e: MouseEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  const filteredCities = useMemo(() => {
+    const q = normalizeSearch(query.trim());
+    if (!q) return RES_1802_CITIES;
+    return RES_1802_CITIES.filter((c) => {
+      const labelNorm = normalizeSearch(c.label);
+      const zoneNorm = normalizeSearch(`zona ${c.zoneLabel}`);
+      const aliasCoyhaique = c.id === 'i_coihaique' && q.includes('coyhaique');
+      return labelNorm.includes(q) || zoneNorm.includes(q) || c.zone.toLowerCase() === q || aliasCoyhaique;
+    });
+  }, [query]);
+
+  const isPpdaAysenCity = PPDA_AYSEN_REQUIREMENT.cityIds.includes(selectedCity.id);
+
+  return (
+    <div className="space-y-1.5" ref={wrapperRef}>
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-xs font-semibold text-slate-900">
+          2. Ciudad / Comuna
+        </label>
+        <span
+          className={`text-[10.5px] font-mono font-bold px-1.5 py-0.5 rounded border ${
+            isPpdaAysenCity
+              ? 'bg-amber-100 text-amber-950 border-amber-300'
+              : 'bg-emerald-50 text-emerald-900 border-emerald-200'
+          }`}
+        >
+          Zona {selectedCity.zoneLabel}
+          {isPpdaAysenCity ? ' · PPDA' : ''}
+        </span>
+      </div>
+
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          className="w-full flex items-center justify-between gap-2 text-left text-xs font-medium text-slate-900 bg-white border border-slate-300 rounded-md px-2.5 py-2 hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 cursor-pointer"
+        >
+          <span className="flex items-center gap-1.5 min-w-0">
+            <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            <span className="truncate">{selectedCity.label}</span>
+          </span>
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+              open ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+
+        {open && (
+          <div className="absolute left-0 right-0 mt-1 z-30 bg-white border border-slate-300 rounded-md shadow-xl overflow-hidden">
+            <div className="p-2 border-b border-slate-200 bg-slate-50">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Buscar comuna o zona (ej. Santiago, Aysén, G)..."
+                  className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+            </div>
+            <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 pane-scroll">
+              {filteredCities.length === 0 ? (
+                <div className="p-3 text-xs text-slate-500 text-center">
+                  Sin comunas coincidentes con &ldquo;{query}&rdquo;.
+                </div>
+              ) : (
+                filteredCities.map((city) => {
+                  const active = city.id === selectedCity.id;
+                  const cityPpda = PPDA_AYSEN_REQUIREMENT.cityIds.includes(city.id);
+                  return (
+                    <button
+                      key={city.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectCity(city.id);
+                        setOpen(false);
+                        setQuery('');
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-emerald-700 text-white font-semibold'
+                          : 'bg-white text-slate-800 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="truncate">{city.label}</span>
+                      <span className="flex items-center gap-1 shrink-0 font-mono text-[10.5px]">
+                        {cityPpda && (
+                          <span
+                            className={`px-1 py-0.5 rounded text-[9.5px] font-bold ${
+                              active
+                                ? 'bg-amber-300 text-amber-950'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            PPDA
+                          </span>
+                        )}
+                        <span
+                          className={`px-1.5 py-0.5 rounded ${
+                            active
+                              ? 'bg-white/20 text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          Z.{city.zoneLabel}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="text-[11px] text-slate-500 leading-snug">
+        Zonificación térmica NCh 1079: <strong className="text-slate-700">Zona {selectedCity.zoneLabel}</strong>
+        {' · '}
+        <span className="font-mono">
+          Te {selectedCity.teC.toFixed(1).replace('.', ',')} °C / {selectedCity.hrePct}% HR
+        </span>
+      </div>
+      {isPpdaAysenCity && (
+        <div className="text-[10.5px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1 leading-snug">
+          Comuna con estándar <strong>PPDA Puerto Aysén (Art. 18)</strong> para viviendas.
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function FireRequirementsSection({
   onApplyFireRating,
   onApplyAcousticRating,
@@ -904,143 +1149,736 @@ export function FireRequirementsSection({
   onGoToProposer,
 }: FireRequirementsSectionProps) {
   const calc = useOgucFireCalculation();
+  const [cityId, setCityId] = useState<string>(DEFAULT_CITY_ID);
+  const [housingCase, setHousingCase] = useState<HousingAcousticCase>('colectivo');
+  const [savedSheets, setSavedSheets] = useState<SavedRequirementSheet[]>(loadSavedRequirementSheets);
+  const [showSavedDrawer, setShowSavedDrawer] = useState(false);
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftNote, setDraftNote] = useState('');
+  const [activeSheetTitle, setActiveSheetTitle] = useState('');
+  const [activeSheetNote, setActiveSheetNote] = useState('');
+  const [justSaved, setJustSaved] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [isPrintPreview, setIsPrintPreview] = useState(false);
+  const [printBlockedNotice, setPrintBlockedNotice] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const printFallbackTimerRef = useRef<number | null>(null);
+  const defaultDocTitleRef = useRef<string>(document.title || 'Soluciones Constructivas');
+
+  useEffect(() => {
+    persistSavedRequirementSheets(savedSheets);
+  }, [savedSheets]);
+
+  useEffect(() => {
+    if (calc.destino.id === 't1_habitacional' && calc.floors >= 3) {
+      setHousingCase('colectivo');
+    }
+  }, [calc.destino.id, calc.floors]);
+
+  useEffect(() => {
+    return () => {
+      if (printFallbackTimerRef.current !== null) {
+        window.clearTimeout(printFallbackTimerRef.current);
+      }
+      document.title = defaultDocTitleRef.current;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isPrintPreview) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPrintPreview(false);
+        setPrintBlockedNotice(false);
+        document.title = defaultDocTitleRef.current;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isPrintPreview]);
+
+  const selectedCity = useMemo(
+    () => RES_1802_CITY_MAP[cityId] ?? RES_1802_CITIES[0],
+    [cityId]
+  );
+
+  const thermalReq = useMemo(
+    () => evaluateThermalRequirements(selectedCity, calc.destino.id),
+    [selectedCity, calc.destino.id]
+  );
+
+  const activeHousing =
+    HOUSING_ACOUSTIC_CASES.find((c) => c.id === housingCase) ?? HOUSING_ACOUSTIC_CASES[0];
+
+  const defaultSheetTitle = `${calc.destino.name} · ${selectedCity.label} · ${calc.floors} ${
+    calc.floors === 1 ? 'piso' : 'pisos'
+  }`;
+
+  const effectivePrintTitle = activeSheetTitle.trim() || defaultSheetTitle;
+
+  const parameterSummary = calc.withoutFuelStudy
+    ? 'Sin estudio carga combustible'
+    : calc.activeRow.label;
+
+  const triggerSheetPrint = (openFallbackIfBlocked: boolean) => {
+    if (printFallbackTimerRef.current !== null) {
+      window.clearTimeout(printFallbackTimerRef.current);
+      printFallbackTimerRef.current = null;
+    }
+    let didBeforePrint = false;
+    const onBeforePrint = () => {
+      didBeforePrint = true;
+      if (printFallbackTimerRef.current !== null) {
+        window.clearTimeout(printFallbackTimerRef.current);
+        printFallbackTimerRef.current = null;
+      }
+    };
+    const onAfterPrint = () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      document.title = defaultDocTitleRef.current;
+    };
+
+    document.title = `Ficha Requisitos — ${effectivePrintTitle}`;
+    window.addEventListener('beforeprint', onBeforePrint, { once: true });
+    window.addEventListener('afterprint', onAfterPrint, { once: true });
+
+    try {
+      window.print();
+    } catch {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      if (openFallbackIfBlocked) {
+        setPrintBlockedNotice(true);
+        setIsPrintPreview(true);
+      }
+      return;
+    }
+
+    if (openFallbackIfBlocked) {
+      printFallbackTimerRef.current = window.setTimeout(() => {
+        printFallbackTimerRef.current = null;
+        if (!didBeforePrint) {
+          window.removeEventListener('beforeprint', onBeforePrint);
+          setPrintBlockedNotice(true);
+          setIsPrintPreview(true);
+        }
+      }, 400);
+    }
+  };
+
+  const handleOpenSaveModal = () => {
+    setDraftTitle(activeSheetTitle.trim() || defaultSheetTitle);
+    setDraftNote(activeSheetNote);
+    setIsSaveModalOpen(true);
+  };
+
+  const buildCurrentSheet = (title: string, note: string): SavedRequirementSheet => ({
+    id: `req-${Date.now()}`,
+    title: title.trim() || defaultSheetTitle,
+    projectNote: note.trim() || undefined,
+    savedAt: new Date().toISOString(),
+    destinoId: calc.destinoId,
+    cityId: selectedCity.id,
+    floors: calc.floors,
+    paramInput: calc.paramInput,
+    manualBracketIdx: calc.manualBracketIdx,
+    hasFuelStudy: calc.hasFuelStudy,
+    mediaInput: calc.mediaInput,
+    puntualInput: calc.puntualInput,
+    applyArt435N14: calc.applyArt435N14,
+    housingCase,
+    summary: {
+      destinoName: calc.destino.name,
+      cityLabel: selectedCity.label,
+      zoneLabel: selectedCity.zoneLabel,
+      buildingType: calc.buildingType,
+      isPpdaAysen: thermalReq.isPpdaAysenActive,
+    },
+  });
+
+  const handleConfirmSaveSheet = (alsoDownloadJson: boolean) => {
+    const sheet = buildCurrentSheet(draftTitle, draftNote);
+    setSavedSheets((prev) => [sheet, ...prev]);
+    setActiveSheetTitle(sheet.title);
+    setActiveSheetNote(sheet.projectNote ?? '');
+    setIsSaveModalOpen(false);
+    setJustSaved(true);
+    window.setTimeout(() => setJustSaved(false), 1800);
+    if (alsoDownloadJson) {
+      downloadRequirementSheetJson(sheet);
+    }
+  };
+
+  const handleLoadSheet = (sheet: SavedRequirementSheet) => {
+    const validCity = RES_1802_CITY_MAP[sheet.cityId] ? sheet.cityId : DEFAULT_CITY_ID;
+    setCityId(validCity);
+    setHousingCase(sheet.housingCase ?? 'colectivo');
+    calc.restoreSnapshot({
+      destinoId: sheet.destinoId,
+      floors: sheet.floors,
+      paramInput: sheet.paramInput,
+      manualBracketIdx: sheet.manualBracketIdx,
+      hasFuelStudy: sheet.hasFuelStudy,
+      mediaInput: sheet.mediaInput,
+      puntualInput: sheet.puntualInput,
+      applyArt435N14: sheet.applyArt435N14,
+    });
+    setActiveSheetTitle(sheet.title);
+    setActiveSheetNote(sheet.projectNote ?? '');
+    setShowSavedDrawer(false);
+  };
+
+  const handleDeleteSheet = (id: string) => {
+    setSavedSheets((prev) => prev.filter((s) => s.id !== id));
+  };
+
+  const handleImportSheetFile = async (file: File | null) => {
+    if (!file) return;
+    setImportError(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<SavedRequirementSheet> | SavedRequirementSheet[];
+      const incoming = Array.isArray(parsed) ? parsed : [parsed];
+      const valid = incoming.filter(
+        (item): item is SavedRequirementSheet =>
+          Boolean(item && typeof item.destinoId === 'string' && typeof item.cityId === 'string')
+      );
+      if (valid.length === 0) {
+        setImportError('El archivo JSON no corresponde a una ficha de requisitos válida.');
+        return;
+      }
+      const normalized = valid.map((item, idx) => ({
+        ...item,
+        id: `req-${Date.now()}-${idx}`,
+        title: item.title || 'Ficha importada',
+        savedAt: item.savedAt || new Date().toISOString(),
+        floors: typeof item.floors === 'number' ? item.floors : 1,
+        paramInput: item.paramInput ?? '',
+        manualBracketIdx: item.manualBracketIdx ?? 0,
+        hasFuelStudy: item.hasFuelStudy ?? true,
+        mediaInput: item.mediaInput ?? '',
+        puntualInput: item.puntualInput ?? '',
+        applyArt435N14: Boolean(item.applyArt435N14),
+        housingCase: item.housingCase ?? 'colectivo',
+        summary: item.summary ?? {
+          destinoName:
+            OGUC_FIRE_DESTINOS.find((d) => d.id === item.destinoId)?.name ?? 'Habitacional',
+          cityLabel: RES_1802_CITY_MAP[item.cityId]?.label ?? 'Santiago',
+          zoneLabel: RES_1802_CITY_MAP[item.cityId]?.zoneLabel ?? 'D',
+          buildingType: 'd',
+          isPpdaAysen: false,
+        },
+      }));
+      setSavedSheets((prev) => [...normalized, ...prev]);
+      handleLoadSheet(normalized[0]);
+    } catch {
+      setImportError('No se pudo leer el archivo JSON seleccionado.');
+    }
+  };
 
   return (
-    <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-5 space-y-4">
-      {/* Section Header */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-800">
-            Revisión normativa · OGUC
-          </p>
-          <h2 className="font-display text-lg sm:text-xl font-bold uppercase tracking-wide text-slate-900 leading-tight">
-            Revisar requisitos del proyecto
-          </h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            Define destino, número de pisos y superficie edificada para consultar los requisitos constructivos.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {onGoToProposer && (
+    <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-5 print:p-0 print:max-w-none space-y-4 print:space-y-0">
+      {/* Print preview fallback bar (when browser/iframe blocks automatic window.print()) */}
+      {isPrintPreview && (
+        <div className="no-print max-w-[820px] mx-auto flex flex-wrap items-center justify-between gap-3 bg-amber-50 border border-amber-300 text-amber-950 rounded-md px-4 py-2.5 text-xs">
+          <div className="min-w-0">
+            {printBlockedNotice ? (
+              <>
+                <span className="font-semibold">
+                  El navegador bloqueó el cuadro automático de impresión desde esta vista.
+                </span>{' '}
+                Presiona{' '}
+                <kbd className="px-1.5 py-0.5 font-mono text-[10px] bg-white border border-amber-300 rounded">
+                  Ctrl + P
+                </kbd>{' '}
+                para imprimir esta ficha.
+              </>
+            ) : (
+              <span>Vista previa de impresión de la ficha de requisitos OGUC.</span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={onGoToProposer}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+              onClick={() => triggerSheetPrint(false)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded hover:bg-blue-800 cursor-pointer"
             >
-              Buscar soluciones
-              <ArrowRight className="w-3.5 h-3.5" />
+              <Printer className="w-3.5 h-3.5" />
+              Imprimir ahora
             </button>
-          )}
-          {onGoToDesigner && (
             <button
               type="button"
-              onClick={onGoToDesigner}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+              onClick={() => {
+                setIsPrintPreview(false);
+                setPrintBlockedNotice(false);
+                document.title = defaultDocTitleRef.current;
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
             >
-              Ir al configurador
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Volver a requisitos
             </button>
-          )}
-        </div>
-      </div>
-
-      {/* PART 1 (Top): Destino, Número de pisos y Superficie edificada */}
-      <section className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
-          <div>
-            <DestinoField calc={calc} idPrefix="req-fire" />
-          </div>
-          <div className="lg:border-l lg:border-slate-200 lg:pl-5">
-            <FloorsField calc={calc} idPrefix="req-fire" />
-          </div>
-          <div className="lg:border-l lg:border-slate-200 lg:pl-5">
-            <ParameterField calc={calc} idPrefix="req-fire" />
           </div>
         </div>
-      </section>
+      )}
 
-      {/* PARTS 2, 3, 4 (Bottom 3 columns): Fuego | Acústicos | Térmicos */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Column 1 (Left): Requerimientos de fuego */}
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 bg-amber-50/70 border-b border-amber-200/80 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Flame className="w-4 h-4 text-amber-700 shrink-0" />
-              <h3 className="font-display text-sm font-bold uppercase tracking-wide text-slate-900 truncate">
-                Requerimientos de fuego
-              </h3>
-            </div>
-            <a
-              href={`${OGUC_FIRE_PDF_PATH}#page=${calc.pdfPageForTable}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline shrink-0"
-            >
-              OGUC pág. {calc.pdfPageForTable}
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
-          <div className="p-4">
-            <FireResultsPanel
-              calc={calc}
-              onApplyFireRating={onApplyFireRating}
-              applyButtonLabel="Buscar F"
-            />
-          </div>
-        </section>
+      {/* Printable Executive Requirements Sheet (visible on @media print or in Print Preview fallback) */}
+      <RequirementsPrintSheet
+        sheetTitle={effectivePrintTitle}
+        projectNote={activeSheetNote}
+        destinoName={calc.destino.name}
+        destinoTableLabel={calc.destino.tableLabel}
+        parameterSummary={parameterSummary}
+        floors={calc.floors}
+        buildingType={calc.buildingType}
+        isArt435N14Active={calc.isArt435N14Active}
+        fireElements={calc.elementResults}
+        destinoId={calc.destino.id}
+        housingCase={housingCase}
+        thermal={thermalReq}
+        isPreviewMode={isPrintPreview}
+      />
 
-        {/* Column 2 (Center): Requerimientos acústicos (OGUC Art. 4.1.6 y Art. 4.1.5) */}
-        <section className="lg:col-span-4 bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 bg-blue-50/60 border-b border-blue-200/70 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Volume2 className="w-4 h-4 text-blue-700 shrink-0" />
-              <h3 className="font-display text-sm font-bold uppercase tracking-wide text-slate-900 truncate">
-                Requerimientos acústicos
-              </h3>
-            </div>
-            <a
-              href={`${OGUC_ACOUSTIC_PDF_PATH}#page=1`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline shrink-0"
-            >
-              OGUC Art. 4.1.6
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
-          <div className="p-4">
-            <AcousticRequirementsPanel
-              destinoId={calc.destino.id}
-              destinoName={calc.destino.name}
-              floors={calc.floors}
-              onApplyAcousticRating={onApplyAcousticRating}
-            />
-          </div>
-        </section>
-
-        {/* Column 3 (Right): Requerimientos térmicos — Próximamente */}
-        <section className="lg:col-span-3 bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 bg-emerald-50/60 border-b border-emerald-200/70 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Thermometer className="w-4 h-4 text-emerald-700 shrink-0" />
-              <h3 className="font-display text-sm font-bold uppercase tracking-wide text-slate-900 truncate">
-                Requerimientos térmicos
-              </h3>
-            </div>
-          </div>
-          <div className="p-6 text-center space-y-2.5">
-            <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto">
-              <Clock className="w-5 h-5 text-emerald-600" />
-            </div>
-            <div className="inline-block px-2.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[11px] font-semibold uppercase tracking-wide">
-              Próximamente
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Esta sección queda pendiente para una próxima actualización.
+      {/* Interactive Screen Content (hidden during print or preview) */}
+      <div className={isPrintPreview ? 'hidden' : 'no-print space-y-4'}>
+        {/* Section Header */}
+        <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-800">
+              Revisión normativa · OGUC
+            </p>
+            <h2 className="font-display text-lg sm:text-xl font-bold uppercase tracking-wide text-slate-900 leading-tight">
+              {activeSheetTitle.trim() ? activeSheetTitle : 'Revisar requisitos del proyecto'}
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Define destino, ciudad, número de pisos y superficie edificada para consultar los requisitos de fuego, acústica y acondicionamiento térmico.
             </p>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => triggerSheetPrint(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors cursor-pointer"
+              title="Imprimir o guardar como PDF esta ficha de requisitos"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Imprimir ficha
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenSaveModal}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                justSaved
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-900 hover:bg-slate-800 text-white'
+              }`}
+              title="Guardar esta ficha de requisitos localmente o descargar archivo JSON"
+            >
+              {justSaved ? (
+                <>
+                  <BookmarkCheck className="w-3.5 h-3.5" />
+                  Ficha guardada
+                </>
+              ) : (
+                <>
+                  <Bookmark className="w-3.5 h-3.5" />
+                  Guardar ficha
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSavedDrawer((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer ${
+                showSavedDrawer
+                  ? 'bg-amber-50 border-amber-400 text-amber-950'
+                  : 'bg-white border-slate-300 hover:bg-slate-50 text-slate-700'
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              Fichas ({savedSheets.length})
+            </button>
+            {onGoToProposer && (
+              <button
+                type="button"
+                onClick={onGoToProposer}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Buscar soluciones
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {onGoToDesigner && (
+              <button
+                type="button"
+                onClick={onGoToDesigner}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Ir al configurador
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Saved Requirement Sheets Drawer */}
+        {showSavedDrawer && (
+          <section className="bg-white border border-amber-200 rounded-lg p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wide text-slate-900">
+                  Fichas de requisitos guardadas ({savedSheets.length})
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Carga cualquier ficha guardada para restaurar destino, comuna, pisos y tablas normativas, o importa un archivo JSON.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleImportSheetFile(e.target.files?.[0] ?? null);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                >
+                  <Upload className="w-3 h-3" />
+                  Importar JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSavedDrawer(false)}
+                  aria-label="Cerrar fichas guardadas"
+                  className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {importError && (
+              <div className="text-[11px] text-red-800 bg-red-50 border border-red-200 rounded px-3 py-1.5">
+                {importError}
+              </div>
+            )}
+
+            {savedSheets.length === 0 ? (
+              <div className="text-xs text-slate-500 py-3 text-center">
+                Aún no tienes fichas de requisitos guardadas. Haz clic en <strong>Guardar ficha</strong> para almacenar la configuración actual.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {savedSheets.map((sheet) => (
+                  <div
+                    key={sheet.id}
+                    className="border border-slate-200 rounded-md p-3 bg-slate-50/50 hover:bg-white transition-colors flex flex-col justify-between gap-2"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="text-xs font-bold text-slate-900 leading-snug truncate">
+                          {sheet.title}
+                        </div>
+                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 shrink-0">
+                          Tipo {sheet.summary.buildingType}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 truncate">
+                        {sheet.summary.cityLabel} · Zona {sheet.summary.zoneLabel}
+                        {sheet.summary.isPpdaAysen ? ' (PPDA)' : ''} · {sheet.floors}{' '}
+                        {sheet.floors === 1 ? 'piso' : 'pisos'}
+                      </div>
+                      {sheet.projectNote && (
+                        <div className="text-[10.5px] text-slate-500 truncate">
+                          {sheet.projectNote}
+                        </div>
+                      )}
+                      <div className="text-[10px] font-mono text-slate-400">
+                        {new Date(sheet.savedAt).toLocaleDateString('es-CL', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-200/80">
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSheet(sheet)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        Abrir ficha
+                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => downloadRequirementSheetJson(sheet)}
+                          title="Descargar ficha en JSON"
+                          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 rounded cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSheet(sheet.id)}
+                          title="Eliminar ficha guardada"
+                          className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* PART 1 (Top): Destino, Ciudad / Comuna, Número de pisos, Superficie edificada y Condición de la vivienda */}
+        <section className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-start">
+            <div>
+              <DestinoField calc={calc} idPrefix="req-fire" />
+            </div>
+            <div className="md:border-l md:border-slate-200 md:pl-5">
+              <CitySelectorField selectedCity={selectedCity} onSelectCity={setCityId} />
+            </div>
+            <div className="xl:border-l xl:border-slate-200 xl:pl-5">
+              <FloorsField calc={calc} idPrefix="req-fire" stepNumber={3} />
+            </div>
+            <div className="md:border-l md:border-slate-200 md:pl-5 space-y-3">
+              <ParameterField calc={calc} idPrefix="req-fire" stepNumber={4} />
+              {calc.destino.id === 't1_habitacional' && (
+                <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                  <label
+                    htmlFor="req-housing-condition"
+                    className="block text-xs font-semibold text-slate-900"
+                  >
+                    5. Condición de la vivienda
+                  </label>
+                  <select
+                    id="req-housing-condition"
+                    value={housingCase}
+                    onChange={(e) => setHousingCase(e.target.value as HousingAcousticCase)}
+                    className="w-full text-xs font-medium text-slate-900 bg-white border border-slate-300 rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  >
+                    {HOUSING_ACOUSTIC_CASES.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[10.5px] text-slate-500 leading-snug">
+                    {activeHousing.scopeDescription}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
         </section>
+
+        {/* PARTS 2, 3, 4 (Bottom 3 columns): Fuego | Acústicos | Térmicos */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* Column 1 (Left): Requerimientos de fuego */}
+          <section className="lg:col-span-4 bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-4 py-3 bg-amber-50/70 border-b border-amber-200/80 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Flame className="w-4 h-4 text-amber-700 shrink-0" />
+                <h3 className="font-display text-sm font-bold uppercase tracking-wide text-slate-900 truncate">
+                  Requerimientos de fuego
+                </h3>
+              </div>
+              <a
+                href={`${OGUC_FIRE_PDF_PATH}#page=${calc.pdfPageForTable}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline shrink-0"
+              >
+                OGUC pág. {calc.pdfPageForTable}
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <div className="p-4">
+              <FireResultsPanel
+                calc={calc}
+                onApplyFireRating={onApplyFireRating}
+                applyButtonLabel="Buscar F"
+              />
+            </div>
+          </section>
+
+          {/* Column 2 (Center): Requerimientos acústicos (OGUC Art. 4.1.6) */}
+          <section className="lg:col-span-3 bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-4 py-3 bg-blue-50/60 border-b border-blue-200/70 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Volume2 className="w-4 h-4 text-blue-700 shrink-0" />
+                <h3 className="font-display text-sm font-bold uppercase tracking-wide text-slate-900 truncate">
+                  Requerimientos acústicos
+                </h3>
+              </div>
+              <a
+                href={`${OGUC_ACOUSTIC_PDF_PATH}#page=1`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline shrink-0"
+              >
+                Art. 4.1.6
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <div className="p-4">
+              <AcousticRequirementsPanel
+                destinoId={calc.destino.id}
+                destinoName={calc.destino.name}
+                housingCase={housingCase}
+                onApplyAcousticRating={onApplyAcousticRating}
+              />
+            </div>
+          </section>
+
+          {/* Column 3 (Right): Requerimientos térmicos (OGUC Art. 4.1.10 D.S. N° 15 + PPDA Puerto Aysén) */}
+          <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-4 py-3 bg-emerald-50/60 border-b border-emerald-200/70 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Thermometer className="w-4 h-4 text-emerald-700 shrink-0" />
+                <h3 className="font-display text-sm font-bold uppercase tracking-wide text-slate-900 truncate">
+                  Requerimientos térmicos
+                </h3>
+              </div>
+              <a
+                href={thermalReq.sourcePdfPath}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline shrink-0"
+              >
+                {thermalReq.sourcePdfLabel}
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <div className="p-4">
+              <ThermalRequirementsPanel
+                thermal={thermalReq}
+                destinoName={calc.destino.name}
+              />
+            </div>
+          </section>
+        </div>
       </div>
+
+      {/* Save Sheet Modal */}
+      {isSaveModalOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[1px] p-4 no-print"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="save-req-sheet-title"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setIsSaveModalOpen(false);
+            }}
+          >
+            <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg shadow-2xl overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 bg-slate-50">
+                <div className="flex items-center gap-2">
+                  <Bookmark className="w-4 h-4 text-slate-800" />
+                  <h3
+                    id="save-req-sheet-title"
+                    className="font-display text-sm font-bold uppercase tracking-wide text-slate-900"
+                  >
+                    Guardar ficha de requisitos
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsSaveModalOpen(false)}
+                  aria-label="Cerrar"
+                  className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 space-y-3">
+                <div className="text-[11px] bg-slate-50 border border-slate-200 rounded p-2.5 text-slate-700">
+                  <strong>{calc.destino.name}</strong> · {selectedCity.label} (Zona{' '}
+                  {selectedCity.zoneLabel}
+                  {thermalReq.isPpdaAysenActive ? ' · PPDA' : ''}) · {calc.floors}{' '}
+                  {calc.floors === 1 ? 'piso' : 'pisos'} ·{' '}
+                  <strong className="font-mono">Tipo {calc.buildingType}</strong>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="req-sheet-name"
+                    className="block text-xs font-semibold text-slate-900"
+                  >
+                    Nombre de la ficha o proyecto
+                  </label>
+                  <input
+                    id="req-sheet-name"
+                    type="text"
+                    value={draftTitle}
+                    onChange={(e) => setDraftTitle(e.target.value)}
+                    placeholder={defaultSheetTitle}
+                    autoFocus
+                    className="w-full text-xs text-slate-900 bg-white border border-slate-300 rounded-md px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="req-sheet-note"
+                    className="block text-xs font-semibold text-slate-900"
+                  >
+                    Nota o referencia (opcional)
+                  </label>
+                  <input
+                    id="req-sheet-note"
+                    type="text"
+                    value={draftNote}
+                    onChange={(e) => setDraftNote(e.target.value)}
+                    placeholder="Ej. Vivienda unifamiliar sector norte · Permiso edificación"
+                    className="w-full text-xs text-slate-900 bg-white border border-slate-300 rounded-md px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 bg-slate-50">
+                <button
+                  type="button"
+                  onClick={() => setIsSaveModalOpen(false)}
+                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleConfirmSaveSheet(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded hover:bg-slate-100 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Guardar y descargar JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleConfirmSaveSheet(false)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded cursor-pointer"
+                >
+                  <Bookmark className="w-3.5 h-3.5" />
+                  Guardar ficha
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
