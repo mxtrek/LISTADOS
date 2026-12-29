@@ -45,7 +45,10 @@ import { CatalogExplorer } from './components/CatalogExplorer';
 import { SavedAssemblies } from './components/SavedAssemblies';
 import { NormativeGuide } from './components/NormativeGuide';
 import { MaterialsLibrary } from './components/MaterialsLibrary';
-import { RequirementsSelector } from './components/RequirementsSelector';
+import {
+  FireRequirementsSection,
+  type FireSelectionPayload,
+} from './components/FireResistanceModal';
 import { SaveDetailModal } from './components/SaveDetailModal';
 import {
   PrintTitleModal,
@@ -244,6 +247,7 @@ export default function App() {
     minFire: 0,
     minRw: 0,
   });
+  const [pendingFireSelection, setPendingFireSelection] = useState<FireSelectionPayload | null>(null);
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [selectedPrintFire, setSelectedPrintFire] = useState<FireSolution | null>(null);
   const [selectedPrintAcoustic, setSelectedPrintAcoustic] = useState<AcousticSolution | null>(null);
@@ -858,6 +862,20 @@ export default function App() {
     scrollPanesToTop();
   };
 
+  const handleStartRequirements = () => {
+    setShowStartOverlay(false);
+    setView('requisitos');
+    scrollPanesToTop();
+  };
+
+  const handleApplyFireFromRequirements = (payload: FireSelectionPayload) => {
+    setPendingFireSelection(payload);
+    setWorkspaceMode('proponer');
+    setShowStartOverlay(false);
+    setView('configurador');
+    scrollPanesToTop();
+  };
+
   const specFromFire = (sol: FireSolution): AssemblySpec => ({
     id: `fire-${sol.id}`,
     code: sol.code,
@@ -1279,6 +1297,7 @@ export default function App() {
                   }
                   onRequirementsChange={setProposerReqs}
                   onBackToDesigner={handleStartDesigner}
+                  externalFireSelection={pendingFireSelection}
                 />
               ) : (
                 <AssemblyForm spec={spec} onChange={setSpec} customMaterials={customMaterials} />
@@ -1359,8 +1378,8 @@ export default function App() {
             >
               {/* Initial start overlay shown over a blurred detail preview on desktop, and directly at top on mobile */}
               {showStartOverlay && !isPrintPreview && (
-                <div className="no-print relative lg:absolute lg:inset-0 z-20 flex items-start lg:items-center justify-center p-0 sm:p-2 lg:p-6 bg-transparent lg:bg-white/45 lg:backdrop-blur-[2px] rounded-md">
-                  <div className="w-full max-w-2xl bg-white lg:bg-white/95 border border-slate-200 shadow-sm lg:shadow-xl rounded-xl p-4 sm:p-7 text-center space-y-4 sm:space-y-5">
+                <div className="no-print relative lg:absolute lg:inset-0 z-20 flex items-start lg:items-center justify-center p-0 sm:p-2 lg:p-5 bg-transparent lg:bg-white/45 lg:backdrop-blur-[2px] rounded-md lg:overflow-y-auto pane-scroll">
+                  <div className="w-full max-w-2xl bg-white lg:bg-white/95 border border-slate-200 shadow-sm lg:shadow-xl rounded-xl p-4 sm:p-6 text-center space-y-4">
                     <div className="space-y-1.5">
                       <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-blue-700">
                         Soluciones Constructivas
@@ -1369,7 +1388,7 @@ export default function App() {
                         ¿Cómo quieres comenzar?
                       </h2>
                       <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
-                        Elige una modalidad para configurar tu detalle constructivo, buscar en listados oficiales, analizar capas libres o retomar un detalle guardado.
+                        Elige una modalidad para configurar tu detalle constructivo, buscar en listados oficiales, analizar capas libres, revisar requisitos o retomar un detalle guardado.
                       </p>
                     </div>
 
@@ -1405,7 +1424,7 @@ export default function App() {
                             Buscar soluciones
                           </div>
                           <div className="text-[11px] text-slate-600 leading-snug">
-                            Elige F, resistencia acústica, núcleo y configuración estructural para ver alternativas al instante.
+                            Elige núcleo, resistencia al fuego, acústica y configuración estructural para ver alternativas al instante.
                           </div>
                         </div>
                       </button>
@@ -1444,6 +1463,24 @@ export default function App() {
                             {savedItems.length > 0
                               ? `Abre uno de tus ${savedItems.length} ${savedItems.length === 1 ? 'detalle guardado' : 'detalles guardados'} o importa un archivo JSON.`
                               : 'Abre tus detalles guardados localmente o importa un archivo JSON.'}
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleStartRequirements}
+                        className="group sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 p-3.5 sm:p-4 rounded-lg border border-orange-200 bg-orange-50/45 hover:border-orange-600 hover:bg-orange-50 transition-all cursor-pointer shadow-xs hover:shadow-md"
+                      >
+                        <div className="w-9 h-9 rounded-lg bg-orange-600 text-white group-hover:bg-orange-700 flex items-center justify-center transition-colors shrink-0">
+                          <ClipboardCheck className="w-4 h-4" />
+                        </div>
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                            Revisar requisitos
+                          </div>
+                          <div className="text-[11px] text-slate-600 leading-snug">
+                            Determina la clasificación (a, b, c o d) y la resistencia al fuego requerida por elemento según destino, pisos y superficie (OGUC Art. 4.3.3 y 4.3.4).
                           </div>
                         </div>
                       </button>
@@ -1894,11 +1931,10 @@ export default function App() {
         )}
 
         {view === 'requisitos' && (
-          <RequirementsSelector
-            onContinue={() => {
-              setShowStartOverlay(false);
-              setView('configurador');
-            }}
+          <FireRequirementsSection
+            onApplyFireRating={handleApplyFireFromRequirements}
+            onGoToProposer={handleStartProposer}
+            onGoToDesigner={handleStartDesigner}
           />
         )}
       </main>

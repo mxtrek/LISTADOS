@@ -125,6 +125,7 @@ interface SolutionProposerProps {
   onOpenInConfigurator: (sol: FireSolution | AcousticSolution, kind: 'fire' | 'acoustic') => void;
   onRequirementsChange?: (reqs: { minFire: number; minRw: number }) => void;
   onBackToDesigner?: () => void;
+  externalFireSelection?: FireSelectionPayload | null;
 }
 
 export function SolutionProposer({
@@ -136,8 +137,9 @@ export function SolutionProposer({
   onOpenInConfigurator,
   onRequirementsChange,
   onBackToDesigner,
+  externalFireSelection,
 }: SolutionProposerProps) {
-  const [minFire, setMinFire] = useState<number>(0);
+  const [minFire, setMinFire] = useState<number>(externalFireSelection?.fireMinutes ?? 0);
   const [minRw, setMinRw] = useState<number>(0);
   const [selectedCore, setSelectedCore] = useState<CoreType | 'all'>('all');
   const [selectedStudConfig, setSelectedStudConfig] = useState<StudConfig | 'all'>('all');
@@ -146,7 +148,18 @@ export function SolutionProposer({
   const [onlyAsim, setOnlyAsim] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'dual' | 'fire' | 'acoustic'>('fire');
   const [showFireModal, setShowFireModal] = useState<boolean>(false);
-  const [fireOriginSummary, setFireOriginSummary] = useState<FireSelectionPayload | null>(null);
+  const [fireOriginSummary, setFireOriginSummary] = useState<FireSelectionPayload | null>(
+    externalFireSelection ?? null
+  );
+
+  useEffect(() => {
+    if (!externalFireSelection) return;
+    setMinFire(externalFireSelection.fireMinutes);
+    setFireOriginSummary(externalFireSelection);
+    if (externalFireSelection.fireMinutes > 0) {
+      setActiveTab((prev) => (minRw > 0 ? 'dual' : prev === 'acoustic' ? 'fire' : prev));
+    }
+  }, [externalFireSelection, minRw]);
 
   useEffect(() => {
     onRequirementsChange?.({ minFire, minRw });
