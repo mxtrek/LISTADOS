@@ -15,6 +15,7 @@ import { FREE_MATERIAL_MAP, getDefaultMaterialForHatch } from './ditecMaterials'
 const BASE_URL = import.meta.env.BASE_URL;
 
 export const PDF_PATHS = {
+  oguc: `${BASE_URL}assets/aistudio/OGUC-Marzo-2026-D.S.-N_2-D.O.-16-03-2026_b1c4c16b.pdf`,
   fire: `${BASE_URL}assets/aistudio/00_Listado-Oficial-de-Comportamiento-al-Fuego-de-Elementos-y-Componentes-de-la-Construccion_-ED17-2025-NVO_1896a125.pdf`,
   acoustic: `${BASE_URL}assets/aistudio/LISTADO-OFICIAL-VIGENTE-LOSCAA-2024_73431056.pdf`,
   thermal: `${BASE_URL}assets/aistudio/LOSCAT_E14_MAYO_2026_compressed_617f7d7a.pdf`,

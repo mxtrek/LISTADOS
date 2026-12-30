@@ -6,12 +6,14 @@ import {
   BookmarkCheck,
   BookOpen,
   Building2,
+  ChevronDown,
   ClipboardCheck,
   Database,
   FolderOpen,
   Layers,
   Lightbulb,
   Mail,
+  Menu,
   Package,
   Printer,
   Share2,
@@ -255,6 +257,9 @@ export default function App() {
   const [printFireCropUrl, setPrintFireCropUrl] = useState<string | null>(null);
   const [printAcousticCropUrl, setPrintAcousticCropUrl] = useState<string | null>(null);
   const [isPreparingPrintCrops, setIsPreparingPrintCrops] = useState(false);
+  const [isLibraryMenuOpen, setIsLibraryMenuOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const libraryMenuRef = useRef<HTMLDivElement>(null);
   const configSignature = useMemo(() => getAssemblyConfigSignature(spec), [spec]);
   const prevConfigSignatureRef = useRef<string>(configSignature);
   const skipNextExternalInvalidationRef = useRef(false);
@@ -262,6 +267,27 @@ export default function App() {
   const rightPaneRef = useRef<HTMLElement>(null);
   const defaultDocTitleRef = useRef<string>(document.title || 'Soluciones Constructivas');
   const printFallbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isLibraryMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        libraryMenuRef.current &&
+        !libraryMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsLibraryMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsLibraryMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isLibraryMenuOpen]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -1111,18 +1137,42 @@ export default function App() {
     });
   };
 
-  const navItems: { id: AppView; label: string; icon: typeof SlidersHorizontal }[] = [
-    { id: 'configurador', label: 'Configurador', icon: SlidersHorizontal },
-    { id: 'listados', label: 'Listados', icon: Database },
-    { id: 'guardados', label: `Guardados (${savedItems.length})`, icon: Bookmark },
-    { id: 'normativas', label: 'Normativas', icon: BookOpen },
+  const libraryItems: {
+    id: AppView;
+    label: string;
+    description: string;
+    icon: typeof Database;
+    badge?: string;
+  }[] = [
+    {
+      id: 'listados',
+      label: 'Listados oficiales',
+      description: 'Fuego y acústica MINVU',
+      icon: Database,
+    },
     {
       id: 'materiales',
-      label: customMaterials.length > 0 ? `Materiales (${customMaterials.length})` : 'Materiales',
+      label: 'Materiales',
+      description: 'Propiedades térmicas DITEC y propios',
       icon: Package,
+      badge: customMaterials.length > 0 ? String(customMaterials.length) : undefined,
     },
-    { id: 'requisitos', label: 'Requisitos', icon: ClipboardCheck },
+    {
+      id: 'normativas',
+      label: 'Normativas',
+      description: 'Guía OGUC y documentos PDF',
+      icon: BookOpen,
+    },
   ];
+
+  const activeLibraryItem = libraryItems.find((item) => item.id === view) ?? null;
+
+  const navigateToView = (target: AppView) => {
+    setShowStartOverlay(false);
+    setIsLibraryMenuOpen(false);
+    setIsMobileMenuOpen(false);
+    setView(target);
+  };
 
   return (
     <div
@@ -1136,13 +1186,15 @@ export default function App() {
           isPrintPreview ? 'hidden' : ''
         }`}
       >
-        <div className="max-w-[1440px] mx-auto px-4 lg:px-6 h-14 flex items-center justify-between gap-4">
+        <div className="max-w-[1440px] mx-auto px-4 lg:px-6 h-14 flex items-center justify-between gap-3 lg:gap-6">
           {/* Left: Brand */}
           <button
             type="button"
             onClick={() => {
               setIsPrintPreview(false);
               setPrintBlockedNotice(false);
+              setIsLibraryMenuOpen(false);
+              setIsMobileMenuOpen(false);
               setView('configurador');
               setShowStartOverlay(true);
               scrollPanesToTop();
@@ -1160,15 +1212,31 @@ export default function App() {
             </div>
           </button>
 
-          {/* Center: Navigation */}
-          <nav className="flex items-center gap-1 overflow-x-auto">
+          {/* Center: Compact 5-item Navigation (no horizontal scrollbar) */}
+          <nav className="hidden md:flex items-center gap-1" aria-label="Secciones principales">
+            <button
+              type="button"
+              onClick={() => navigateToView('requisitos')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'requisitos'
+                  ? 'bg-slate-100 text-slate-900 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+              Requisitos
+            </button>
+
             <button
               type="button"
               onClick={() => {
+                setShowStartOverlay(false);
+                setIsLibraryMenuOpen(false);
+                setIsMobileMenuOpen(false);
                 setView('configurador');
                 setWorkspaceMode(spec.mode === 'libres' ? 'libres' : 'disenar');
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 view === 'configurador' && workspaceMode !== 'proponer'
                   ? 'bg-slate-100 text-slate-900 font-semibold'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -1177,10 +1245,15 @@ export default function App() {
               <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
               Configurador
             </button>
+
             <button
               type="button"
-              onClick={handleStartProposer}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              onClick={() => {
+                setIsLibraryMenuOpen(false);
+                setIsMobileMenuOpen(false);
+                handleStartProposer();
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 view === 'configurador' && workspaceMode === 'proponer'
                   ? 'bg-blue-50 text-blue-900 font-semibold'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -1189,39 +1262,110 @@ export default function App() {
               <Lightbulb className="w-3.5 h-3.5 shrink-0" />
               Propuestas
             </button>
-            {navItems
-              .filter((item) => item.id !== 'configurador')
-              .map((item) => {
-                const Icon = item.icon;
-                const active = view === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setView(item.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active
-                        ? 'bg-slate-100 text-slate-900 font-semibold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    {item.label}
-                  </button>
-                );
-              })}
+
+            <button
+              type="button"
+              onClick={() => navigateToView('guardados')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'guardados'
+                  ? 'bg-slate-100 text-slate-900 font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <Bookmark className="w-3.5 h-3.5 shrink-0" />
+              <span>Guardados</span>
+              <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                ({savedItems.length})
+              </span>
+            </button>
+
+            {/* Grouped Reference Dropdown: Listados, Materiales, Normativas */}
+            <div ref={libraryMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsLibraryMenuOpen((open) => !open)}
+                aria-expanded={isLibraryMenuOpen}
+                aria-haspopup="menu"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeLibraryItem || isLibraryMenuOpen
+                    ? 'bg-slate-100 text-slate-900 font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {activeLibraryItem
+                    ? activeLibraryItem.id === 'listados'
+                      ? 'Listados'
+                      : activeLibraryItem.label
+                    : 'Biblioteca'}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                    isLibraryMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {isLibraryMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1.5 w-64 bg-white border border-slate-200 rounded-lg shadow-lg py-1.5 z-40"
+                >
+                  <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                    Consultas y referencia
+                  </div>
+                  {libraryItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = view === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => navigateToView(item.id)}
+                        className={`w-full px-3 py-2 flex items-start gap-2.5 text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-slate-100 text-slate-900'
+                            : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                        }`}
+                      >
+                        <Icon
+                          className={`w-4 h-4 shrink-0 mt-0.5 ${
+                            active ? 'text-blue-700' : 'text-slate-400'
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                            <span>{item.label}</span>
+                            {item.badge && (
+                              <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">
+                                ({item.badge})
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 leading-snug mt-0.5">
+                            {item.description}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </nav>
 
-          {/* Right: Share & Save actions */}
+          {/* Right: Share & Save actions + Mobile menu toggle */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShareSpec(spec)}
               title="Generar enlace editable para compartir este detalle"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Compartir</span>
+              <span className="hidden xl:inline">Compartir</span>
             </button>
             <button
               type="button"
@@ -1240,12 +1384,117 @@ export default function App() {
               ) : (
                 <>
                   <Bookmark className="w-3.5 h-3.5" />
-                  {hasActiveExternalReport ? 'Guardar reporte' : 'Guardar detalle'}
+                  <span className="hidden sm:inline">
+                    {hasActiveExternalReport ? 'Guardar reporte' : 'Guardar detalle'}
+                  </span>
+                  <span className="sm:hidden">Guardar</span>
                 </>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen((open) => !open)}
+              aria-label={isMobileMenuOpen ? 'Cerrar menú de secciones' : 'Abrir menú de secciones'}
+              aria-expanded={isMobileMenuOpen}
+              className="md:hidden inline-flex items-center justify-center p-1.5 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              {isMobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile / Narrow Screen Section Grid (no horizontal scrollbar) */}
+        {isMobileMenuOpen && (
+          <div className="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-2.5">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => navigateToView('requisitos')}
+                className={`flex items-center gap-2 px-3 py-2 text-xs font-medium rounded border text-left cursor-pointer ${
+                  view === 'requisitos'
+                    ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold'
+                    : 'bg-white border-slate-200 text-slate-700'
+                }`}
+              >
+                <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+                Requisitos
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowStartOverlay(false);
+                  setIsMobileMenuOpen(false);
+                  setView('configurador');
+                  setWorkspaceMode(spec.mode === 'libres' ? 'libres' : 'disenar');
+                }}
+                className={`flex items-center gap-2 px-3 py-2 text-xs font-medium rounded border text-left cursor-pointer ${
+                  view === 'configurador' && workspaceMode !== 'proponer'
+                    ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold'
+                    : 'bg-white border-slate-200 text-slate-700'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                Configurador
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  handleStartProposer();
+                }}
+                className={`flex items-center gap-2 px-3 py-2 text-xs font-medium rounded border text-left cursor-pointer ${
+                  view === 'configurador' && workspaceMode === 'proponer'
+                    ? 'bg-blue-50 border-blue-200 text-blue-900 font-semibold'
+                    : 'bg-white border-slate-200 text-slate-700'
+                }`}
+              >
+                <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+                Propuestas
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToView('guardados')}
+                className={`flex items-center gap-2 px-3 py-2 text-xs font-medium rounded border text-left cursor-pointer ${
+                  view === 'guardados'
+                    ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold'
+                    : 'bg-white border-slate-200 text-slate-700'
+                }`}
+              >
+                <Bookmark className="w-3.5 h-3.5 shrink-0" />
+                Guardados ({savedItems.length})
+              </button>
+            </div>
+            <div className="pt-2 border-t border-slate-100">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mb-1.5">
+                Biblioteca y consulta
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {libraryItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = view === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigateToView(item.id)}
+                      className={`flex items-center justify-center gap-1.5 px-2 py-2 text-xs font-medium rounded border cursor-pointer ${
+                        active
+                          ? 'bg-slate-100 border-slate-300 text-slate-900 font-semibold'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {item.id === 'listados' ? 'Listados' : item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
         {storageWarning && (
           <div className="bg-amber-50 border-t border-amber-200 px-4 lg:px-6 py-1.5 text-[11px] text-amber-900 flex items-center justify-between gap-2">
             <span>

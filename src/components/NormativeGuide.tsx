@@ -1,6 +1,18 @@
-import { ArrowUpRight, BookOpen, Flame, Thermometer, Volume2 } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Flame, Scale, Thermometer, Volume2 } from 'lucide-react';
 import { PDF_PATHS } from '../data/catalogOptions';
 import { LOSCAT_CHAPTER_INDEX } from '../data/thermalReference';
+
+const OGUC_QUICK_LINKS = [
+  { label: 'Índice general', page: 11 },
+  { label: 'Definiciones · Art. 1.1.2', page: 17 },
+  { label: 'Acústica · Art. 4.1.6', page: 239 },
+  { label: 'Accesibilidad · Art. 4.1.7', page: 241 },
+  { label: 'Térmica · Art. 4.1.10', page: 248 },
+  { label: 'Evacuación · Cap. 2', page: 283 },
+  { label: 'Incendio · Art. 4.3.1–4.3.5', page: 295 },
+  { label: 'Permisos · Título 5', page: 381 },
+  { label: 'Clasificación · Art. 5.3.1', page: 429 },
+] as const;
 
 export function NormativeGuide() {
   return (
@@ -13,6 +25,60 @@ export function NormativeGuide() {
           Referencias oficiales del Ministerio de Vivienda y Urbanismo (MINVU) adjuntas a esta
           aplicación para verificación directa en expediente municipal.
         </p>
+      </div>
+
+      {/* OGUC featured card */}
+      <div className="bg-white border border-slate-200 rounded-md p-4 hover:border-slate-400 transition-colors space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-slate-800">
+            <Scale className="w-4 h-4 text-slate-700 shrink-0" />
+            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              D.S. N° 47/1992 · MARZO 2026 (D.S. N° 2 · D.O. 16.03.2026)
+            </span>
+          </div>
+          <a
+            href={PDF_PATHS.oguc}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-slate-700 hover:text-slate-950 underline underline-offset-2 transition-colors"
+          >
+            Abrir PDF completo (572 págs.)
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </a>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-bold uppercase tracking-wide text-slate-900">
+            Ordenanza General de Urbanismo y Construcciones (OGUC)
+          </h2>
+          <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+            Texto refundido y actualizado a marzo de 2026 (incluye D.S. N° 15 sobre acondicionamiento
+            térmico Art. 4.1.10 y modificaciones hasta el D.S. N° 2, D.O. 16.03.2026). Regula
+            habitabilidad, aislamiento acústico (Art. 4.1.6), seguridad contra incendio (Art.
+            4.3.1–4.3.5), accesibilidad universal, evacuación y tramitación de permisos de
+            edificación.
+          </p>
+        </div>
+
+        <div className="pt-2.5 border-t border-slate-100">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-2">
+            Accesos rápidos por materia
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {OGUC_QUICK_LINKS.map((item) => (
+              <a
+                key={item.page}
+                href={`${PDF_PATHS.oguc}#page=${item.page}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded hover:bg-slate-100 hover:border-slate-300 transition-colors"
+              >
+                <span>{item.label}</span>
+                <span className="text-[10px] text-slate-400">p.{item.page}</span>
+              </a>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* Official PDF cards */}
